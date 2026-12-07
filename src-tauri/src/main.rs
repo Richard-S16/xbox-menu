@@ -20,7 +20,7 @@ fn remove_save(store: State<'_, saves::Store>, id: String) -> Result<Vec<saves::
 
 fn report_storage_failure(error: std::io::Error) -> String {
     eprintln!("Memory store: {error}");
-    "The hard disk could not be updated. Your saves have not changed.".into()
+    "The hard disk could not be accessed.".into()
 }
 
 #[cfg(windows)]

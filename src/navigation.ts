@@ -3,6 +3,14 @@ import type { Direction } from "./input.ts";
 type NavigationRow = { id: string; group?: "transport" };
 type Layout = "list" | "confirmation" | "player";
 
+export function itemAfterRemoval<Id>(before: Id[], after: Id[], removed: Id) {
+  const index = before.indexOf(removed);
+  const survives = (id: Id) => after.includes(id);
+  return before.slice(index + 1).find(survives)
+    ?? before.slice(0, Math.max(0, index)).reverse().find(survives)
+    ?? after[0];
+}
+
 export function nextFocus(
   rows: NavigationRow[], focus: string, direction: Direction, layout: Layout, trackRow?: string,
 ) {
