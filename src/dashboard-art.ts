@@ -18,13 +18,15 @@ const orbVertex = `
   }
 `;
 
-function orbMaterial(shell: boolean) {
+function orbMaterial(shell: boolean, music = false) {
   return new ShaderMaterial({
-    uniforms: { time: { value: 0 } },
-    defines: shell ? { SHELL: 1 } : {},
+    uniforms: { time: { value: 0 }, energy: { value: 0 }, brightness: { value: 1 } },
+    defines: shell ? { SHELL: 1 } : music ? { MUSIC: 1 } : {},
     vertexShader: orbVertex,
     fragmentShader: `
       uniform float time;
+      uniform float energy;
+      uniform float brightness;
       varying vec3 surface;
       varying vec3 normalInView;
       varying vec3 towardCamera;
@@ -46,6 +48,12 @@ function orbMaterial(shell: boolean) {
           color = mix(vec3(.018, .13, .005), vec3(.46, .79, .10), clamp(rim + shine * .45, 0.0, 1.0));
           float falloff = 1.0 - smoothstep(11.0, 29.0, length(towardCamera));
           alpha = (.055 + .31 * rim + .18 * edge + .25 * shine) * falloff;
+        #elif defined(MUSIC)
+          float swirl = .5 + .5 * sin(p.x * 8.0 - p.y * 9.0 + drift * 2.8);
+          float glow = pow(facing, 1.7) * (.55 + .45 * swirl);
+          color = mix(vec3(.024, .001, .017), vec3(.47, .012, .21), glow);
+          color += vec3(.61, .028, .32) * energy * glow;
+          alpha = 1.0;
         #else
           float hot = smoothstep(-.7, .78, p.x * .47 - p.y * .69 + drift * .34);
           color = mix(vec3(.026, .18, .008), vec3(.82, .84, .032), hot);
@@ -66,7 +74,7 @@ function orbMaterial(shell: boolean) {
           alpha = 1.0;
         #endif
 
-        gl_FragColor = vec4(color, alpha);
+        gl_FragColor = vec4(color * brightness, alpha);
         #include <colorspace_fragment>
       }
     `,
@@ -136,14 +144,28 @@ export function makeOrbs() {
   consoleModel.rotation.set(.46, -.51, .11);
   memory.add(consoleModel);
 
+  const music = new Group();
+  music.position.set(-1.82, .37, -8);
+  const musicCore = orbMaterial(false, true);
+  const musicShell = orbMaterial(true);
+  const musicCapsule = new Mesh(new SphereGeometry(1.54, 56, 32), musicShell);
+  musicCapsule.renderOrder = 1;
+  music.add(new Mesh(new SphereGeometry(1.11, 56, 32), musicCore), musicCapsule);
+
   return {
-    home, memory,
+    home, memory, music,
     animate(time: number) {
       core.uniforms.time.value = time;
       shell.uniforms.time.value = time;
       membranes.rotation.set(.12 * Math.sin(time * .27), time * .08, -.09);
       memoryBrackets.rotation.y = time * .09;
       consoleModel.rotation.y = -.51 + .11 * Math.sin(time * .44);
+    },
+    showMusic(visible: boolean, energy: number, subdued: boolean) {
+      music.visible = visible;
+      musicCore.uniforms.energy.value = energy;
+      musicCore.uniforms.brightness.value = subdued ? .3 : 1;
+      musicShell.uniforms.brightness.value = subdued ? .43 : 1;
     },
   };
 }

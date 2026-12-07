@@ -1,7 +1,25 @@
 import { AmbientLight, Color, DirectionalLight, FogExp2, PerspectiveCamera, Scene, WebGLRenderer } from "three";
 import { makeCellWall, makeOrbs } from "./dashboard-art.ts";
 
-export function createDashboardGraphics(stage: HTMLElement) {
+const homeView = { x: 0, y: .18, z: 9, lookX: 0 };
+const deviceView = { x: 0, y: .18, z: -8.9, lookX: 0 };
+const collectionView = { x: -.12, y: .18, z: -.25, lookX: 0 };
+const playerView = { x: .34, y: .18, z: -.64, lookX: .39 };
+type CameraView = typeof homeView;
+const isMusicView = (view: CameraView) => view === collectionView || view === playerView;
+
+function viewFor(route: string) {
+  switch (route) {
+    case "home": return homeView;
+    case "device": return deviceView;
+    case "collection": return collectionView;
+    case "player":
+    case "track-actions":
+    case "track-confirm": return playerView;
+  }
+}
+
+export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => number | undefined) {
   const renderer = new WebGLRenderer({ antialias: true, failIfMajorPerformanceCaveat: true });
   const canvas = renderer.domElement;
   canvas.className = "dashboard-graphics";
@@ -14,13 +32,14 @@ export function createDashboardGraphics(stage: HTMLElement) {
   const orbs = makeOrbs();
   const key = new DirectionalLight(0xeeffab, 2.3);
   key.position.set(-3, 5, 7);
-  scene.add(makeCellWall(), orbs.home, orbs.memory, key, new AmbientLight(0xb3db60, 1.45));
+  scene.add(makeCellWall(), orbs.home, orbs.memory, orbs.music, key, new AmbientLight(0xb3db60, 1.45));
 
   let route = "";
-  let travel: { start: number; duration: number; returning: boolean } | undefined;
+  let travel: { start: number; duration: number; from: CameraView; to: CameraView } | undefined;
   let request = 0;
   let lastFrame: number | undefined;
   let idleTime = 0;
+  let energy = 0;
   let showing = false;
   let needsResize = true;
   let starting = true;
@@ -28,7 +47,6 @@ export function createDashboardGraphics(stage: HTMLElement) {
   let reduced = false;
   let failed = false;
   let lost = false;
-  const supports = (route: string) => route === "home" || route === "device";
 
   function showCanvas(visible: boolean) {
     if (showing === visible) return;
@@ -36,7 +54,7 @@ export function createDashboardGraphics(stage: HTMLElement) {
     stage.toggleAttribute("data-3d", visible);
   }
 
-  const canDraw = () => !failed && !lost && !hidden && supports(route);
+  const canDraw = () => !failed && !lost && !hidden && viewFor(route) !== undefined;
 
   function queueFrame() {
     if (!request && canDraw()) request = requestAnimationFrame(draw);
@@ -78,22 +96,42 @@ export function createDashboardGraphics(stage: HTMLElement) {
 
   function draw(now: number) {
     request = 0;
-    if (!canDraw() || (needsResize && !resize())) return;
+    const view = viewFor(route);
+    if (!view || !canDraw() || (needsResize && !resize())) return;
 
     const moving = !reduced && !starting;
-    if (moving && lastFrame !== undefined) idleTime += Math.min(now - lastFrame, 50) / 1000;
+    const delta = lastFrame === undefined ? 0 : Math.min(now - lastFrame, 50) / 1000;
+    if (moving) idleTime += delta;
     lastFrame = moving ? now : undefined;
     orbs.animate(reduced ? 0 : idleTime);
 
-    let position = route === "device" ? 1 : 0;
+    const subdued = route === "track-actions" || route === "track-confirm";
+    const target = moving && route === "player" ? trackEnergy() : undefined;
+    if (!moving || route !== "player") {
+      energy = 0;
+    } else {
+      const level = target ?? 0;
+      energy += (level - energy) * (1 - Math.exp(-delta / (level > energy ? .065 : .24)));
+      if (level === 0 && energy < .001) energy = 0;
+    }
+    const showsMusic = isMusicView(view) || Boolean(travel && (isMusicView(travel.from) || isMusicView(travel.to)));
+    orbs.showMusic(showsMusic, energy, subdued);
+    orbs.home.visible = !showsMusic || view === homeView || travel?.from === homeView || travel?.to === homeView;
+    orbs.memory.visible = !showsMusic;
+
+    let { x, y, z, lookX } = view;
     if (travel) {
       const elapsed = Math.max(0, Math.min(1, (now - travel.start) / travel.duration));
       const eased = elapsed * elapsed * (3 - 2 * elapsed);
-      position = travel.returning ? 1 - eased : eased;
+      const { from, to } = travel;
+      const bend = from === deviceView || to === deviceView ? Math.sin(Math.PI * eased) : 0;
+      x = from.x + (to.x - from.x) * eased + .74 * bend;
+      y = from.y + (to.y - from.y) * eased + .24 * bend;
+      z = from.z + (to.z - from.z) * eased;
+      lookX = from.lookX + (to.lookX - from.lookX) * eased - .51 * bend;
     }
-    const bend = Math.sin(Math.PI * position);
-    camera.position.set(.74 * bend, .18 + .24 * bend, 9 - 17.9 * position);
-    camera.lookAt(-.51 * bend, .18 + .24 * bend, camera.position.z - 8);
+    camera.position.set(x, y, z);
+    camera.lookAt(lookX, y, z - 8);
     try {
       renderer.render(scene, camera);
     } catch (error) {
@@ -101,7 +139,11 @@ export function createDashboardGraphics(stage: HTMLElement) {
       console.error("Could not render the dashboard scene.", error);
     }
     showCanvas(!failed && !lost);
-    if (moving) queueFrame();
+    if (moving && (!showsMusic || travel || target !== undefined || energy > 0)) {
+      queueFrame();
+    } else {
+      lastFrame = undefined;
+    }
   }
 
   renderer.debug.onShaderError = (_gl, _program, vertex, fragment) => {
@@ -128,10 +170,11 @@ export function createDashboardGraphics(stage: HTMLElement) {
   });
 
   return {
+    refreshPlayback: queueFrame,
     show(next: string) {
       if (route === next) return;
       route = next;
-      if (!supports(route)) showCanvas(false);
+      if (!viewFor(route)) showCanvas(false);
       sync();
     },
     finishStartup() {
@@ -139,9 +182,10 @@ export function createDashboardGraphics(stage: HTMLElement) {
       queueFrame();
     },
     beginTravel(next: string | undefined, duration: number) {
-      if (!showing || !canDraw() || reduced ||
-          next === undefined || next === route || !supports(next) || !supports(route)) return false;
-      travel = { start: performance.now(), duration, returning: route === "device" };
+      const from = viewFor(route);
+      const to = next === undefined ? undefined : viewFor(next);
+      if (!showing || !canDraw() || reduced || !from || !to || from === to) return false;
+      travel = { start: performance.now(), duration, from, to };
       queueFrame();
       return true;
     },

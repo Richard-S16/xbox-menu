@@ -198,6 +198,12 @@ pub fn serve(store: &Store, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
         .header(header::CONTENT_TYPE, mime)
         .header(header::CACHE_CONTROL, "no-store")
         .header(header::ACCEPT_RANGES, "bytes");
+    if let Some(origin) = request.headers().get(header::ORIGIN).filter(|origin| {
+        *origin == "http://tauri.localhost"
+            || (cfg!(debug_assertions) && *origin == "http://127.0.0.1:1420")
+    }) {
+        response = response.header(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+    }
     let (start, count) = match request.headers().get(header::RANGE) {
         Some(value) => {
             let ranges = value
@@ -270,6 +276,22 @@ mod tests {
         assert_eq!(response.status(), 206);
         assert_eq!(response.headers()[header::CONTENT_RANGE], "bytes 0-3/12");
         assert_eq!(response.body(), b"RIFF");
+        for (origin, permitted) in [
+            ("http://tauri.localhost", true),
+            ("http://127.0.0.1:1420", cfg!(debug_assertions)),
+            ("https://other.example", false),
+        ] {
+            let mut cors_request = request("/0");
+            cors_request
+                .headers_mut()
+                .insert(header::ORIGIN, origin.parse().unwrap());
+            let response = serve(&reopened, cors_request);
+            let header = response.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN);
+            assert_eq!(
+                header.map(|value| value.to_str().unwrap()),
+                permitted.then_some(origin)
+            );
+        }
         assert_eq!(serve(&reopened, request("/1")).status(), 404);
         assert_eq!(serve(&reopened, request("/selected.wav")).status(), 404);
 

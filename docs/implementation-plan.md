@@ -51,3 +51,51 @@ Build the first Three.js slice around **Home → Memory device selector → Home
 4. Verify the round trip in the browser and packaged Windows WebView2 app, including a physical controller on Windows. Aim for 60 fps at 1080p on the Windows review machine. Cap the canvas drawing buffer and lower its resolution before sacrificing input responsiveness or HTML text clarity.
 
 **Review gate:** Compare captures of both directions with the retail references and review the round trip on Windows before extending Three.js to other screens.
+
+## Milestone 5 — Music collection and reactive player
+
+Extend the shared scene from Home through Music Collection to the player. Give Music a translucent green shell and a magenta core based on the [released player capture](../reference/released-dashboard/02-music-player.webp). Let the core respond to the energy of the playing track, with a restrained response that leaves the track list and transport controls easy to scan. Keep audio analysis local and independent of whether the canvas can render.
+
+**Acceptance**
+
+1. Enter Music from Home, add a track, and open the player. Collection and player feel like adjacent views of the same orb. Back returns to the soundtrack, then to Music on Home, with focus restored at each step.
+2. With MP3 and WAV playback, the orb responds visibly to changes in track energy. It settles when paused, stopped, muted, or unavailable. Track options and removal confirmation leave the art subdued so the action stays clear.
+3. Verify that analysis failure, reduced motion, and WebGL fallback leave picking files, playback, volume, and track controls usable. Compare browser and Windows behavior using the existing local-file paths.
+
+## Milestone 6 — Memory save list and actions
+
+Carry Milestone 4's hard-disk scene through the saved-games list and save actions. Move the orb aside to give the list room, and reuse its visual position when opening a save and backing out. Keep the removal confirmation a short modal fade over a still, dimmed scene.
+
+**Acceptance**
+
+1. Walk Home → device selector → saved games → save actions and back. The hard disk remains recognizable through the scene changes; direction repeats, scrolling, and focus restoration match the existing behavior.
+2. Check a populated list, an empty list, a read error, and both removal outcomes. The art leaves room for messages and never obscures the focused row. The confirmation still opens on Cancel, and removal focuses the appropriate surviving row or empty state.
+
+## Milestone 7 — Settings instruments
+
+Replace the repeated clock still with a live 3D clock for Settings and Clock. Give Language, Audio, Video, and System Info quiet illustrations suited to their purpose: a globe, a speaker, a display, and the console. Use the [Settings references](../reference/design-portfolio-contact-sheet.jpg) for material and framing; use the released Settings index for the list composition.
+
+**Acceptance**
+
+1. The analog clock agrees with the PC time shown in the existing readout. Adjusting 12/24-hour format changes the readout without changing OS time. Reduced motion steps the hands without decorative movement.
+2. Open each settings category and back out to the originating row. Category art leaves translated text, status messages, and focus highlights readable. Volume, mute, fullscreen, and reduced motion still apply immediately and persist where supported.
+
+## Milestone 8 — Xbox Live offline shell
+
+Rebuild the curved Xbox Live shell as a 3D surround, guided by the [released Live reference](../reference/released-dashboard/06-xbox-live-home-via-insignia.png). Use the familiar green frame and warm accent around the existing offline content. Connect it to Home with a distinct entry and return through the shared scene.
+
+**Acceptance**
+
+1. Xbox Live is recognizable on entry, with the offline status and Back prompt legible throughout. Back restores the Xbox Live row on Home.
+2. The screen works offline in both builds, with no account inputs or connection attempts. The existing mark and panel remain readable in the CSS fallback.
+
+## Milestone 9 — Startup handoff and full-dashboard review
+
+Bring the scenes together through the original intro's handoff to Home. Prepare the first available Home frame behind the video; if the renderer is late, reveal the existing fallback on time. Tune the forward and reverse camera moves against the original cues across all four Home branches.
+
+**Acceptance**
+
+1. Natural completion, skip, failed media, and slow graphics initialization all lead to Home with Music focused. Skip never waits for Three.js or sends the held press into Home. Reduced motion still bypasses the intro.
+2. Walk all four branches in the browser and packaged Windows WebView2 app. Verify keyboard, pointer, and physical-controller paths, 16:9 framing in windowed and fullscreen modes, localization, and immediate focus feedback.
+3. Verify one decorative canvas, no continuous drawing while hidden or minimized, still scenes under reduced motion, and usable fallbacks after WebGL initialization failure or context loss. Restore graphics on the current route without replaying a transition.
+4. Measure idle and transition frame pacing at 1080p against the existing 60 fps Windows target. Lower canvas resolution before compromising input responsiveness or HTML clarity. Compare captures with the retail references and record any remaining visual or audio gaps in the Windows walkthrough.

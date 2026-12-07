@@ -37,8 +37,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   pointer-events: none;
 }
 [data-3d] .dashboard-graphics { visibility: visible; }
-[data-3d] :is(.scene-background, .home-orb, .view-device .disk-orb) { visibility: hidden; }
-[data-3d] :is(.home-orb, .view-device .disk-orb),
+[data-3d] :is(.scene-background, .home-orb, .music-orb, .view-device .disk-orb) { visibility: hidden; }
+[data-3d] :is(.home-orb, .music-orb, .view-device .disk-orb),
 [data-3d] .scene-background::after { animation-play-state: paused; }
 #startup {
   position: absolute;
@@ -113,10 +113,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
   width: 37%;
   height: 66%;
   object-fit: contain;
+}
+.clock-orb {
+  left: 10%;
+  width: 34%;
+  height: 63%;
   animation: orb-breathe 9s ease-in-out infinite alternate;
 }
-.clock-orb { left: 10%; width: 34%; height: 63%; }
-.view-confirm .music-orb { opacity: .29; animation: none; }
+.view-track-actions .music-orb, .view-confirm .music-orb { opacity: .29; }
 
 .controls {
   position: absolute;
@@ -164,6 +168,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   padding: max(16px, 2cqw) max(20px, 2.5cqw);
   background: linear-gradient(155deg, #92a842, #2b4715 52%, #6c8a2b);
 }
+.view-collection .controls, .view-track-actions .controls { width: 43%; }
 .view-player .controls {
   left: 44%;
   top: 10%;
@@ -174,6 +179,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   max-height: 24cqw;
   overflow-x: hidden;
 }
+.view-player .rows .blade { min-height: max(25px, 3.65cqw); }
 .view-settings .controls { top: 15%; }
 .view-settings .rows { max-height: 21cqw; }
 .view-live .controls {
@@ -403,11 +409,22 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .playback-readout {
   display: grid;
-  gap: .5cqw;
+  gap: max(4px, .55cqw);
   width: 26%;
-  left: 12%;
+  left: 10%;
 }
-.playback-readout output { font-size: max(12px, 1.55cqw); }
+.playback-readout output {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .65cqw;
+}
+.playback-state {
+  color: #b6cf82;
+  font-size: max(11px, 1.25cqw);
+  line-height: 1.2;
+}
+.playback-elapsed { font-size: max(14px, 1.75cqw); font-weight: 600; }
 .playback-readout, .settings-clock {
   position: absolute;
   bottom: 16%;
@@ -417,6 +434,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background: #0a2007;
 }
 .settings-clock { left: 17%; }
+@container dashboard (max-width: 500px) {
+  .view-collection .controls, .view-track-actions .controls { left: 43%; width: 49%; }
+  .view-player .controls { left: 41%; width: 53%; }
+  .view-player .rows { max-height: 22cqw; }
+  .playback-readout { left: 7%; width: 32%; }
+  .playback-readout output { flex-wrap: wrap; }
+}
 .volume-readout {
   display: grid;
   grid-template-columns: 1fr auto;

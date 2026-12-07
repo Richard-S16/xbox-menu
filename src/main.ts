@@ -58,7 +58,7 @@ let loadFailed = false;
 let detail: HTMLElement | undefined;
 let clock: HTMLElement | undefined;
 let clockFormat: Intl.DateTimeFormat;
-let playback: HTMLOutputElement | undefined;
+let playbackElapsed: HTMLSpanElement | undefined;
 let playbackProgress: HTMLProgressElement | undefined;
 let graphics: ReturnType<typeof createDashboardGraphics> | undefined;
 
@@ -206,11 +206,12 @@ function updateClock() {
 }
 
 function updatePlayback() {
-  if (playback) playback.textContent = `${t(player.state)} · ${player.elapsed}`;
+  if (playbackElapsed) playbackElapsed.textContent = player.elapsed;
   if (playbackProgress) playbackProgress.value = player.progress;
 }
 
 function playbackChanged() {
+  graphics?.refreshPlayback();
   const unavailable = player.state === "Unavailable";
   if (unavailable && player.id !== undefined) failedTracks.add(player.id);
   if (current().route !== "player" || transition || busy) return;
@@ -368,7 +369,7 @@ function render() {
   let rows: Row[];
   detail = undefined;
   clock = undefined;
-  playback = undefined;
+  playbackElapsed = undefined;
   playbackProgress = undefined;
   setStatus("");
 
@@ -453,8 +454,10 @@ function render() {
       header.append(element("h1", "plate-heading", t("Soundtrack")), element("p", "track-count", countTracks()));
       panel.append(header);
       const readout = element("div", "playback-readout");
-      playback = element("output", "");
+      const playback = element("output", "");
       playback.setAttribute("aria-live", "off");
+      playbackElapsed = element("span", "playback-elapsed");
+      playback.append(element("span", "playback-state", t(player.state)), playbackElapsed);
       playbackProgress = meter("Playback progress", 0);
       readout.append(playback, playbackProgress);
       view.append(readout);
@@ -982,7 +985,7 @@ async function startDashboard() {
   render();
   setStatus(message);
   void import("./dashboard-graphics.ts").then(({ createDashboardGraphics }) => {
-    graphics = createDashboardGraphics(dashboard);
+    graphics = createDashboardGraphics(dashboard, () => player.energy);
     if (!startup.isConnected) graphics.finishStartup();
     graphics.show(current().route);
   }).catch(error => console.warn("Dashboard graphics are unavailable.", error));
