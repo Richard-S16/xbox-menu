@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { nextFocus } from "../src/navigation.ts";
+import { itemAfterRemoval, nextFocus } from "../src/navigation.ts";
 
 test("Home stops at both edges and confirmations use left and right", () => {
   const home = ["memory", "music", "live", "settings"].map(id => ({ id }));
@@ -24,4 +24,12 @@ test("the soundtrack moves between the selected track and transport controls", (
   assert.equal(nextFocus(rows, "play", "right", "player"), "stop");
   assert.equal(nextFocus(rows, "stop", "up", "player", "track-2"), "track-2");
   assert.equal(nextFocus(rows, "options", "right", "player"), undefined);
+});
+
+test("removal restores the nearest surviving row even if other rows disappeared", () => {
+  const before = ["first", "previous", "removed", "next", "last"];
+  assert.equal(itemAfterRemoval(before, ["next", "last"], "removed"), "next");
+  assert.equal(itemAfterRemoval(before, ["first", "previous"], "removed"), "previous");
+  assert.equal(itemAfterRemoval(before, ["added"], "removed"), "added");
+  assert.equal(itemAfterRemoval(before, [], "removed"), undefined);
 });

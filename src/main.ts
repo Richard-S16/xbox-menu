@@ -2,7 +2,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { version as webVersion } from "../package.json";
 import { Input, type Action, type Direction, type PadState } from "./input.ts";
-import { nextFocus } from "./navigation.ts";
+import { itemAfterRemoval, nextFocus } from "./navigation.ts";
 import { Player, type Track } from "./player.ts";
 import { playIntro } from "./startup.ts";
 import type { createDashboardGraphics } from "./dashboard-graphics.ts";
@@ -25,10 +25,11 @@ type Frame = { focus: string; scroll?: number } & (
 type Row = {
   id: string; label: string; note?: string; run?: () => void;
   group?: "transport"; pressed?: boolean; track?: number; playing?: boolean;
-  icon?: keyof typeof transportPaths;
+  icon?: keyof typeof transportPaths; destructive?: boolean;
 };
 
 const dashboard = document.querySelector<HTMLElement>("#dashboard")!;
+const memoryBackdrop = document.querySelector<HTMLImageElement>(".memory-backdrop")!;
 const scene = document.querySelector<HTMLElement>("#scene")!;
 const status = document.querySelector<HTMLElement>("#status")!;
 const startup = document.querySelector<HTMLElement>("#startup")!;
@@ -54,8 +55,8 @@ let selectPrompt: HTMLButtonElement;
 let backPrompt: HTMLButtonElement | undefined;
 let busy = false;
 let transition = false;
-let loadFailed = false;
-let detail: HTMLElement | undefined;
+let saveReadFailed = false;
+let saveDetail: { root: HTMLElement; name: HTMLElement; size: HTMLElement } | undefined;
 let clock: HTMLElement | undefined;
 let clockFormat: Intl.DateTimeFormat;
 let playbackElapsed: HTMLSpanElement | undefined;
@@ -127,6 +128,7 @@ function prompt(label: string, glyph: "A" | "B", run: () => void) {
   const button = element("button", `prompt prompt-${glyph.toLowerCase()}`);
   button.type = "button";
   button.tabIndex = -1;
+  button.setAttribute("aria-keyshortcuts", glyph === "A" ? "Enter" : "Escape");
   const badge = element("span", "badge", glyph);
   badge.setAttribute("aria-hidden", "true");
   button.append(badge, element("span", "prompt-label", label));
@@ -162,33 +164,35 @@ function syncFocus(restoreScroll = false) {
   selectPrompt.querySelector(".prompt-label")!.textContent = selected.row.icon ? selected.row.label : t("Select");
   if (canFocus) {
     const button = selected.button;
-    const list = button.parentElement!;
+    const list = scene.querySelector<HTMLElement>(".rows");
     button.focus({ preventScroll: true });
-    if (selected.row.group === "transport") {
-      const trackList = list.previousElementSibling as HTMLElement | null;
-      if (restoreScroll && trackList) trackList.scrollTop = frame.scroll ?? 0;
-    } else {
+    if (list) {
       if (restoreScroll) list.scrollTop = frame.scroll ?? 0;
-      if (list.scrollHeight > list.clientHeight) {
+      const panel = button.closest(".controls");
+      if ((selected.row.group !== "transport" && list.scrollHeight > list.clientHeight) ||
+          (panel && panel.scrollHeight > panel.clientHeight)) {
         button.scrollIntoView({ block: "nearest", inline: "nearest" });
       }
       frame.scroll = list.scrollTop;
     }
   }
-  if (detail && frame.route === "saves") {
+  if (saveDetail) {
     const save = saves.find(save => save.id === frame.focus);
-    detail.replaceChildren();
-    detail.hidden = !save;
+    saveDetail.root.hidden = !save;
     if (save) {
-      detail.append(element("strong", "", saveName(save)), element("span", "", t("{count} blocks", { count: save.blocks })));
+      saveDetail.name.textContent = saveName(save);
+      saveDetail.size.textContent = saveSize(save);
     }
   }
 }
 
-function setStatus(message: string) {
+function setStatus(message: string, state: "progress" | "error" = "error") {
   status.textContent = message;
   status.hidden = !message;
+  status.dataset.state = state;
 }
+
+const saveSize = (save: Save) => t("{count} blocks", { count: save.blocks });
 
 function saveName(save: Save) {
   switch (save.name) {
@@ -293,6 +297,8 @@ const available = (track: Track) => track.available && !failedTracks.has(track.i
 const trackRowId = (id: number) => `track-${id}`;
 const countTracks = () => t(tracks.length === 1 ? "{count} track" : "{count} tracks", { count: tracks.length });
 const isModal = (route: Frame["route"]) => route === "confirm" || route === "track-confirm";
+const isSaveView = (route: Frame["route"]) =>
+  route === "saves" || route === "actions" || route === "confirm";
 
 const transportPaths = {
   previous: "M3 5h2v14H3z M19 5L7 12l12 7z",
@@ -367,7 +373,7 @@ function render() {
   transport.setAttribute("role", "group");
   transport.setAttribute("aria-label", t("Playback Controls"));
   let rows: Row[];
-  detail = undefined;
+  saveDetail = undefined;
   clock = undefined;
   playbackElapsed = undefined;
   playbackProgress = undefined;
@@ -393,40 +399,49 @@ function render() {
       }];
       break;
     case "saves":
-      view.append(art("disk-orb"));
-      panel.append(element("h1", "plate-heading", t("Saved Games")));
-      detail = element("div", "save-detail");
-      view.append(detail);
+      panel.append(element("h1", "plate-heading", t("Saved Games")),
+        element("p", "panel-context", t("Xbox Hard Disk")));
       rows = saves.map(save => ({
-        id: save.id, label: save.title, note: t("{count} blocks", { count: save.blocks }),
+        id: save.id, label: save.title, note: saveSize(save),
         run: () => enter({ route: "actions", focus: "remove", save }),
       }));
-      if (loadFailed) {
+      if (saveReadFailed) {
         rows = [{ id: "retry", label: t("Try again"), run: () => void openDisk(true) }];
         panel.append(element("p", "panel-copy", t("The hard disk could not be read.")));
       } else if (!rows.length) {
         panel.append(element("p", "panel-copy", t("There are no saved games on this hard disk.")));
         rows = [{ id: "empty", label: t("Back"), run: back }];
+      } else {
+        const root = element("div", "save-detail");
+        const name = element("strong", "");
+        const size = element("span", "readout-value");
+        root.append(element("span", "readout-label", t("Selected save")), name, size);
+        view.append(root);
+        saveDetail = { root, name, size };
       }
       break;
     case "actions": {
       const { save } = frame;
-      view.append(art("disk-orb"));
       panel.append(element("h1", "plate-heading", save.title),
-        element("p", "panel-copy", saveName(save)));
+        element("p", "panel-context", t("Saved Games")));
+      const metadata = element("p", "save-metadata");
+      metadata.append(element("strong", "", saveName(save)), element("span", "readout-value", saveSize(save)));
+      panel.append(metadata);
       rows = [
-        { id: "remove", label: t("Remove save"), run: () => enter({ route: "confirm", focus: "cancel", save }) },
-        { id: "cancel", label: t("Cancel"), run: back },
+        { id: "remove", label: t("Remove save"), destructive: true,
+          run: () => enter({ route: "confirm", focus: "cancel", save }) },
+        { id: "cancel", label: t("Back"), run: back },
       ];
       break;
     }
     case "confirm": {
       const { save } = frame;
-      view.append(art("disk-orb"));
-      confirmation(view, panel, t("Remove saved game?"), t("“{name}” will be permanently removed.", { name: saveName(save) }));
+      confirmation(view, panel, t("Remove saved game?"),
+        t("“{name}” will be permanently removed.", { name: saveName(save) }),
+        element("p", "confirm-target", save.title));
       rows = [
         { id: "cancel", label: t("Cancel"), run: back },
-        { id: "confirm", label: t("Remove"), run: () => void remove(save.id) },
+        { id: "confirm", label: t("Remove"), destructive: true, run: () => void removeSave(save.id) },
       ];
       break;
     }
@@ -470,7 +485,7 @@ function render() {
       view.append(art("music-orb"));
       panel.append(element("h1", "plate-heading", t("Track Options")), trackName(track));
       rows = [
-        { id: "remove", label: t("Remove Track"),
+        { id: "remove", label: t("Remove Track"), destructive: true,
           run: () => enter({ route: "track-confirm", focus: "cancel", track: track.id }) },
         { id: "cancel", label: t("Cancel"), run: back },
       ];
@@ -483,13 +498,11 @@ function render() {
     case "track-confirm": {
       const track = tracks.find(track => track.id === frame.track)!;
       view.append(art("music-orb"));
-      const name = trackName(track);
-      name.id = "remove-track-name";
-      confirmation(view, panel, t("Remove track?"), t("The original file will stay on your PC."), name);
-      view.setAttribute("aria-describedby", "remove-track-name remove-copy");
+      confirmation(view, panel, t("Remove track?"), t("The original file will stay on your PC."),
+        element("p", "confirm-target", track.name));
       rows = [
         { id: "cancel", label: t("Cancel"), run: back },
-        { id: "confirm", label: t("Remove"), run: () => void removeTrack(track.id) },
+        { id: "confirm", label: t("Remove"), destructive: true, run: () => void removeTrack(track.id) },
       ];
       break;
     }
@@ -530,9 +543,14 @@ function render() {
       break;
   }
 
+  const heading = panel.querySelector("h1");
+  if (heading && !heading.id) {
+    heading.id = "view-heading";
+    view.setAttribute("aria-labelledby", heading.id);
+  }
   if (rows.length && !rows.some(row => row.id === frame.focus)) frame.focus = rows[0].id;
   controls = rows.map(row => {
-    const button = element("button", "blade");
+    const button = element("button", row.destructive ? "blade blade-danger" : "blade");
     button.type = "button";
     if (!row.run) button.setAttribute("aria-disabled", "true");
     if (frame.route === "home") button.append(art("pod"));
@@ -570,14 +588,15 @@ function render() {
   const prompts = element("div", "prompts");
   backPrompt = frame.route === "home" ? undefined : prompt(t("Back"), "B", () => act("back"));
   if (backPrompt) {
-    if (!rows.length) backPrompt.tabIndex = 0;
+    if (!isModal(frame.route)) backPrompt.tabIndex = 0;
     prompts.append(backPrompt);
   }
   selectPrompt = prompt(t("Select"), "A", () => act("confirm"));
   prompts.append(selectPrompt);
   view.append(prompts);
-  (isModal(frame.route) ? panel : view).append(status);
+  (frame.route === "home" || frame.route === "device" ? view : panel).append(status);
   scene.replaceChildren(view);
+  memoryBackdrop.hidden = !isSaveView(frame.route);
   graphics?.show(frame.route);
   syncFocus(true);
 }
@@ -593,40 +612,49 @@ function confirmation(view: HTMLElement, panel: HTMLElement, title: string, mess
   view.setAttribute("role", "alertdialog");
   view.setAttribute("aria-modal", "true");
   view.setAttribute("aria-labelledby", "remove-heading");
-  view.setAttribute("aria-describedby", "remove-copy");
+  view.setAttribute("aria-describedby", name ? "remove-target remove-copy" : "remove-copy");
   const heading = element("h1", "plate-heading", title);
   heading.id = "remove-heading";
   const copy = element("p", "panel-copy", message);
   copy.id = "remove-copy";
   panel.append(heading);
-  if (name) panel.append(name);
+  if (name) {
+    name.id = "remove-target";
+    panel.append(name);
+  }
   panel.append(copy);
 }
 
-async function animateChange(change: () => void, returning = false, modal = false,
-  destination?: Frame["route"]) {
+async function animateChange(change: () => void, destination: Frame["route"], returning = false) {
+  const frame = current();
+  const origin = frame.route;
+  const modal = isModal(origin) || isModal(destination);
+  const fade = modal || (isSaveView(origin) && isSaveView(destination));
+  frame.scroll = scene.querySelector<HTMLElement>(".rows")?.scrollTop;
   transition = true;
   scene.inert = true;
   input.block();
+  dashboard.toggleAttribute("data-save-modal", origin === "confirm" || destination === "confirm");
   const reduced = reducedMotion();
   const travelDuration = 650;
-  const cameraTravel = !modal && graphics?.beginTravel(destination, travelDuration);
-  const depth = !reduced && !modal && !cameraTravel;
+  const cameraTravel = !fade && graphics?.beginTravel(destination, travelDuration);
+  const depth = !reduced && !fade && !cameraTravel;
   try {
     await scene.animate([
       { transform: "scale(1)", opacity: 1 },
       { transform: `scale(${depth ? (returning ? .65 : 1.55) : 1})`, opacity: 0 },
-    ], { duration: cameraTravel ? travelDuration / 2 : reduced ? 60 : modal ? 85 : 250,
+    ], { duration: cameraTravel ? travelDuration / 2 : reduced ? 60 : modal ? 75 : fade ? 65 : 250,
       easing: "cubic-bezier(.32,.72,0,1)" }).finished.catch(() => {});
     change();
     render();
     await scene.animate([
       { transform: `scale(${depth ? (returning ? 1.34 : .76) : 1})`, opacity: 0 },
       { transform: "scale(1)", opacity: 1 },
-    ], { duration: cameraTravel ? travelDuration / 2 : reduced ? 70 : modal ? 125 : 400,
+    ], { duration: cameraTravel ? travelDuration / 2 : reduced ? 70 : modal ? 125 : fade ? 105 : 400,
       easing: "cubic-bezier(.18,.72,.26,1)" }).finished.catch(() => {});
   } finally {
     if (cameraTravel) graphics?.endTravel();
+    dashboard.toggleAttribute("data-save-modal", current().route === "confirm");
     transition = false;
     scene.inert = false;
     input.block();
@@ -636,26 +664,27 @@ async function animateChange(change: () => void, returning = false, modal = fals
 
 function enter(frame: Frame) {
   play("in");
-  void animateChange(() => stack.push(frame), false, isModal(frame.route), frame.route);
+  void animateChange(() => stack.push(frame), frame.route);
 }
 
 function back() {
-  if (stack.length < 2) return;
+  const previous = stack.at(-2);
+  if (!previous) return;
   const route = current().route;
   play("out");
-  void animateChange(() => stack.pop(), true, isModal(route), stack.at(-2)?.route);
+  void animateChange(() => stack.pop(), previous.route, true);
   if (route === "player") player.stop();
 }
 
 async function openDisk(retry = false) {
   busy = true;
-  setStatus(t("Reading the hard disk…"));
+  setStatus(t("Reading the hard disk…"), "progress");
   try {
     saves = native ? await invoke<Save[]>("list_saves") : listWebSaves();
-    loadFailed = false;
+    saveReadFailed = false;
   } catch {
     saves = [];
-    loadFailed = true;
+    saveReadFailed = true;
   } finally {
     busy = false;
   }
@@ -667,17 +696,17 @@ async function openDisk(retry = false) {
   }
 }
 
-async function remove(id: string) {
+async function removeSave(id: string) {
   busy = true;
-  setStatus(t("Removing the saved game…"));
-  const index = saves.findIndex(save => save.id === id);
+  setStatus(t("Removing the saved game…"), "progress");
+  const before = saves.map(save => save.id);
   try {
     saves = native ? await invoke<Save[]>("remove_save", { id }) : removeWebSave(id);
     play("remove");
     const list = stack[stack.length - 3];
-    list.focus = saves[index]?.id ?? saves[index - 1]?.id ?? "empty";
+    list.focus = itemAfterRemoval(before, saves.map(save => save.id), id) ?? "empty";
     setStatus("");
-    void animateChange(() => stack.splice(-2, 2), true);
+    void animateChange(() => stack.splice(-2, 2), list.route, true);
   } catch {
     setStatus(t("Could not remove the save. Your saves have not changed."));
   } finally {
@@ -687,7 +716,7 @@ async function remove(id: string) {
 
 async function openCollection(retry = false) {
   busy = true;
-  setStatus(t("Reading the soundtrack…"));
+  setStatus(t("Reading the soundtrack…"), "progress");
   try {
     tracks = await listTracks();
     musicReadFailed = false;
@@ -754,7 +783,9 @@ async function pickTracks(replace?: number) {
       render();
     }
   } catch (error) {
-    const message = error === "unavailable" ? "Choose a readable MP3 or WAV file on a local drive."
+    const message = !native && error instanceof DOMException && error.name === "NotAllowedError"
+      ? "Use the keyboard or pointer to open the file picker."
+      : error === "unavailable" ? "Choose a readable MP3 or WAV file on a local drive."
       : error === "duplicate" ? "That file is already in the soundtrack."
       : "Could not update the soundtrack. Try again.";
     setStatus(t(message));
@@ -772,17 +803,17 @@ function openTrack(id: number) {
 
 async function removeTrack(id: number) {
   busy = true;
-  const index = tracks.findIndex(track => track.id === id);
+  const before = tracks.map(track => track.id);
   try {
     tracks = native ? await invoke<Track[]>("remove_track", { id }) : removeWebTrack(id);
     failedTracks.delete(id);
     if (player.id === id) player.stop();
     const frame = stack.at(-3)!;
     if (frame.route === "player") {
-      frame.track = (tracks[index] ?? tracks[index - 1])?.id;
+      frame.track = itemAfterRemoval(before, tracks.map(track => track.id), id);
       frame.focus = frame.track === undefined ? "empty" : trackRowId(frame.track);
     }
-    void animateChange(() => stack.splice(-2, 2), true, true);
+    void animateChange(() => stack.splice(-2, 2), frame.route, true);
   } catch {
     setStatus(t("Could not update the soundtrack. Try again."));
   } finally {
@@ -874,6 +905,7 @@ window.addEventListener("keydown", event => {
     if (!busy && !transition) move(current().focus === "cancel" ? "right" : "left");
     return;
   }
+  if (event.code === "Enter" && !event.repeat && document.activeElement === backPrompt) return;
   if (!event.altKey && !event.metaKey && !event.ctrlKey &&
       input.keyboard(event.code, true, event.repeat)) {
     event.preventDefault();

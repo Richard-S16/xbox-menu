@@ -3,6 +3,7 @@ import { makeCellWall, makeOrbs } from "./dashboard-art.ts";
 
 const homeView = { x: 0, y: .18, z: 9, lookX: 0 };
 const deviceView = { x: 0, y: .18, z: -8.9, lookX: 0 };
+const savesView = { x: 2.45, y: .37, z: -8.9, lookX: 2.45 };
 const collectionView = { x: -.12, y: .18, z: -.25, lookX: 0 };
 const playerView = { x: .34, y: .18, z: -.64, lookX: .39 };
 type CameraView = typeof homeView;
@@ -12,6 +13,9 @@ function viewFor(route: string) {
   switch (route) {
     case "home": return homeView;
     case "device": return deviceView;
+    case "saves":
+    case "actions":
+    case "confirm": return savesView;
     case "collection": return collectionView;
     case "player":
     case "track-actions":
@@ -45,6 +49,7 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
   let starting = true;
   let hidden = false;
   let reduced = false;
+  let frozen = false;
   let failed = false;
   let lost = false;
 
@@ -63,7 +68,8 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
   function sync() {
     hidden = stage.hasAttribute("data-hidden") || document.hidden;
     reduced = stage.hasAttribute("data-reduced-motion");
-    if (!canDraw() || starting || reduced) {
+    frozen = stage.hasAttribute("data-save-modal");
+    if (!canDraw() || starting || reduced || frozen) {
       cancelAnimationFrame(request);
       request = 0;
       lastFrame = undefined;
@@ -99,7 +105,7 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
     const view = viewFor(route);
     if (!view || !canDraw() || (needsResize && !resize())) return;
 
-    const moving = !reduced && !starting;
+    const moving = !reduced && !starting && !frozen;
     const delta = lastFrame === undefined ? 0 : Math.min(now - lastFrame, 50) / 1000;
     if (moving) idleTime += delta;
     lastFrame = moving ? now : undefined;
@@ -124,7 +130,8 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
       const elapsed = Math.max(0, Math.min(1, (now - travel.start) / travel.duration));
       const eased = elapsed * elapsed * (3 - 2 * elapsed);
       const { from, to } = travel;
-      const bend = from === deviceView || to === deviceView ? Math.sin(Math.PI * eased) : 0;
+      const homeToDevice = (from === homeView && to === deviceView) || (from === deviceView && to === homeView);
+      const bend = homeToDevice ? Math.sin(Math.PI * eased) : 0;
       x = from.x + (to.x - from.x) * eased + .74 * bend;
       y = from.y + (to.y - from.y) * eased + .24 * bend;
       z = from.z + (to.z - from.z) * eased;
@@ -166,7 +173,7 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
   window.addEventListener("resize", invalidateSize);
   new MutationObserver(sync).observe(stage, {
     attributes: true,
-    attributeFilter: ["data-hidden", "data-reduced-motion"],
+    attributeFilter: ["data-hidden", "data-reduced-motion", "data-save-modal"],
   });
 
   return {
@@ -181,9 +188,9 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
       starting = false;
       queueFrame();
     },
-    beginTravel(next: string | undefined, duration: number) {
+    beginTravel(next: string, duration: number) {
       const from = viewFor(route);
-      const to = next === undefined ? undefined : viewFor(next);
+      const to = viewFor(next);
       if (!showing || !canDraw() || reduced || !from || !to || from === to) return false;
       travel = { start: performance.now(), duration, from, to };
       queueFrame();
