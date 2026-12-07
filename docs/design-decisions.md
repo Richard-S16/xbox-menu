@@ -55,6 +55,10 @@ The first Three.js slice covers **Home → Memory device selector → Home**. Th
 - **Reduced motion:** Show a composed still at idle and use short fades for screen changes. Pause decorative rendering while the page is hidden or the desktop window is minimized.
 - **Review:** Windows is the first performance target. Lower the canvas resolution before compromising input responsiveness or text clarity. See [Milestone 4](implementation-plan.md#milestone-4--threejs-home-and-memory) for acceptance checks and the review gate.
 
+## Three.js across the dashboard
+
+Extend the single decorative canvas where depth, materials, or motion explain a screen: Music playback, the shared Memory scene, Settings instruments, and the Xbox Live shell. Keep the original boot clip and improve its handoff to the live Home scene. The [next milestones](implementation-plan.md#milestone-5--music-collection-and-reactive-player) cover each branch and a final shared review. Text, prompts, lists, and dialog controls stay in semantic HTML, and the CSS and still artwork remain the fallback across the app.
+
 ## TypeScript and Rust boundary
 
 TypeScript owns screen state, focus, input interpretation, composition, transitions, and audio playback. Rust owns physical-controller acquisition, local persistence, and access to user-selected audio. Use Tauri's window and dialog APIs. Windows is the first validation platform. Theseus informs scene lifecycle; ogxweb informs WebGL framing and startup handoff. Validate adapted original artwork, motion, sound, and controller feel together in milestone 1.
