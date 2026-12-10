@@ -206,7 +206,9 @@ function saveName(save: Save) {
 }
 
 function updateClock() {
-  if (clock) clock.textContent = clockFormat.format();
+  if (!clock) return;
+  clock.textContent = clockFormat.format();
+  graphics?.redraw();
 }
 
 function updatePlayback() {
@@ -215,7 +217,7 @@ function updatePlayback() {
 }
 
 function playbackChanged() {
-  graphics?.refreshPlayback();
+  graphics?.redraw();
   const unavailable = player.state === "Unavailable";
   if (unavailable && player.id !== undefined) failedTracks.add(player.id);
   if (current().route !== "player" || transition || busy) return;
@@ -299,6 +301,7 @@ const countTracks = () => t(tracks.length === 1 ? "{count} track" : "{count} tra
 const isModal = (route: Frame["route"]) => route === "confirm" || route === "track-confirm";
 const isSaveView = (route: Frame["route"]) =>
   route === "saves" || route === "actions" || route === "confirm";
+const isSettingsView = (route: Frame["route"]) => route === "settings" || route in categoryNames;
 
 const transportPaths = {
   previous: "M3 5h2v14H3z M19 5L7 12l12 7z",
@@ -629,7 +632,8 @@ async function animateChange(change: () => void, destination: Frame["route"], re
   const frame = current();
   const origin = frame.route;
   const modal = isModal(origin) || isModal(destination);
-  const fade = modal || (isSaveView(origin) && isSaveView(destination));
+  const fade = modal || (isSaveView(origin) && isSaveView(destination))
+    || (isSettingsView(origin) && isSettingsView(destination));
   frame.scroll = scene.querySelector<HTMLElement>(".rows")?.scrollTop;
   transition = true;
   scene.inert = true;

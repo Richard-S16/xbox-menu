@@ -1,13 +1,17 @@
 import { AmbientLight, Color, DirectionalLight, FogExp2, PerspectiveCamera, Scene, WebGLRenderer } from "three";
-import { makeCellWall, makeOrbs } from "./dashboard-art.ts";
+import { type Instrument, makeCellWall, makeOrbs, makeSettingsInstruments } from "./dashboard-art.ts";
 
 const homeView = { x: 0, y: .18, z: 9, lookX: 0 };
 const deviceView = { x: 0, y: .18, z: -8.9, lookX: 0 };
 const savesView = { x: 2.45, y: .37, z: -8.9, lookX: 2.45 };
 const collectionView = { x: -.12, y: .18, z: -.25, lookX: 0 };
 const playerView = { x: .34, y: .18, z: -.64, lookX: .39 };
+const settingsView = { x: -.12, y: .18, z: -14, lookX: 0 };
 type CameraView = typeof homeView;
 const isMusicView = (view: CameraView) => view === collectionView || view === playerView;
+// Each Home branch arcs around the orb differently so Memory and Settings feel like separate places.
+const memoryBend = { x: .74, y: .24, lookX: -.51 };
+const settingsBend = { x: .45, y: .95, lookX: -.35 };
 
 function viewFor(route: string) {
   switch (route) {
@@ -20,6 +24,22 @@ function viewFor(route: string) {
     case "player":
     case "track-actions":
     case "track-confirm": return playerView;
+    case "settings":
+    case "clock":
+    case "language":
+    case "audio":
+    case "video":
+    case "system": return settingsView;
+  }
+}
+
+function instrumentFor(route: string): Instrument {
+  switch (route) {
+    case "language": return "globe";
+    case "audio": return "speaker";
+    case "video": return "display";
+    case "system": return "console";
+    default: return "clock";
   }
 }
 
@@ -34,9 +54,10 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
   scene.fog = new FogExp2(0x080f03, .048);
   const camera = new PerspectiveCamera(38, 16 / 9, .1, 59);
   const orbs = makeOrbs();
+  const settings = makeSettingsInstruments();
   const key = new DirectionalLight(0xeeffab, 2.3);
   key.position.set(-3, 5, 7);
-  scene.add(makeCellWall(), orbs.home, orbs.memory, orbs.music, key, new AmbientLight(0xb3db60, 1.45));
+  scene.add(makeCellWall(), orbs.home, orbs.memory, orbs.music, settings.group, key, new AmbientLight(0xb3db60, 1.45));
 
   let route = "";
   let travel: { start: number; duration: number; from: CameraView; to: CameraView } | undefined;
@@ -121,21 +142,28 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
       if (level === 0 && energy < .001) energy = 0;
     }
     const showsMusic = isMusicView(view) || Boolean(travel && (isMusicView(travel.from) || isMusicView(travel.to)));
+    const showsSettings = view === settingsView || travel?.from === settingsView || travel?.to === settingsView;
     orbs.showMusic(showsMusic, energy, subdued);
-    orbs.home.visible = !showsMusic || view === homeView || travel?.from === homeView || travel?.to === homeView;
-    orbs.memory.visible = !showsMusic;
+    orbs.home.visible = (!showsMusic && !showsSettings) || view === homeView || travel?.from === homeView || travel?.to === homeView;
+    orbs.memory.visible = !showsMusic && !showsSettings;
+    settings.group.visible = showsSettings;
+    if (showsSettings) {
+      settings.animate(reduced ? 0 : idleTime, reduced);
+      settings.select(instrumentFor(route), moving ? delta / .2 : 1);
+    }
 
     let { x, y, z, lookX } = view;
     if (travel) {
       const elapsed = Math.max(0, Math.min(1, (now - travel.start) / travel.duration));
       const eased = elapsed * elapsed * (3 - 2 * elapsed);
       const { from, to } = travel;
-      const homeToDevice = (from === homeView && to === deviceView) || (from === deviceView && to === homeView);
-      const bend = homeToDevice ? Math.sin(Math.PI * eased) : 0;
-      x = from.x + (to.x - from.x) * eased + .74 * bend;
-      y = from.y + (to.y - from.y) * eased + .24 * bend;
+      const between = (a: CameraView, b: CameraView) => (from === a && to === b) || (from === b && to === a);
+      const bend = between(homeView, deviceView) ? memoryBend : between(homeView, settingsView) ? settingsBend : undefined;
+      const arc = bend ? Math.sin(Math.PI * eased) : 0;
+      x = from.x + (to.x - from.x) * eased + (bend?.x ?? 0) * arc;
+      y = from.y + (to.y - from.y) * eased + (bend?.y ?? 0) * arc;
       z = from.z + (to.z - from.z) * eased;
-      lookX = from.lookX + (to.lookX - from.lookX) * eased - .51 * bend;
+      lookX = from.lookX + (to.lookX - from.lookX) * eased + (bend?.lookX ?? 0) * arc;
     }
     camera.position.set(x, y, z);
     camera.lookAt(lookX, y, z - 8);
@@ -177,7 +205,7 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
   });
 
   return {
-    refreshPlayback: queueFrame,
+    redraw: queueFrame,
     show(next: string) {
       if (route === next) return;
       route = next;
