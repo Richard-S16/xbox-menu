@@ -41,8 +41,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   pointer-events: none;
 }
 [data-3d] .dashboard-graphics { visibility: visible; }
-[data-3d] :is(.scene-background, .home-orb, .music-orb, .disk-orb) { visibility: hidden; }
-[data-3d] :is(.home-orb, .music-orb, .disk-orb),
+[data-3d] :is(.scene-background, .home-orb, .music-orb, .disk-orb, .clock-orb) { visibility: hidden; }
+[data-3d] :is(.home-orb, .music-orb, .disk-orb, .clock-orb),
 [data-3d] .scene-background::after,
 [data-save-modal] .scene-background::after,
 [data-save-modal] .memory-backdrop { animation-play-state: paused; }
@@ -113,15 +113,17 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .memory-backdrop { top: 10%; }
 .view-confirm { background: #030902b8; }
 .music-orb, .clock-orb {
-  top: 12%;
+  top: 13.8%;
   left: 9%;
   width: 37%;
-  height: 66%;
-  object-fit: contain;
+  /* The stills were cut from retail frames; feather the cut edges. */
+  mask-image: linear-gradient(to left, #0000, #000 16%), linear-gradient(to top, #0000, #000 8%);
+  mask-composite: intersect;
 }
 .clock-orb {
-  left: 10%;
-  width: 34%;
+  top: 12%;
+  left: 13.7%;
+  width: auto;
   height: 63%;
   animation: orb-breathe 9s ease-in-out infinite alternate;
 }
@@ -580,8 +582,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   font-size: max(10px, 1.7cqw);
   letter-spacing: 0;
 }
-.prompt:focus-visible { outline: 1px solid var(--focus-edge); outline-offset: 4px; }
-.prompt:focus-visible .badge { border-color: #ebff85; }
+.prompt:focus-visible { outline: none; color: #e4f79a; }
+.prompt:focus-visible .badge { border-color: #ebff85; box-shadow: 0 0 0 max(2px, .2cqw) var(--focus-edge); }
 
 @media (hover: hover) and (pointer: fine) {
   .blade:not(.focused):not([aria-disabled]):hover { --edge: var(--hover-edge, #91ba3f); translate: 0 -1px; }
@@ -614,6 +616,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     --panel-width: 56%;
     max-height: calc(93% - 27px - var(--panel-top));
   }
+  .view:not(.view-home, .view-device, .view-confirm, .view-live) .rows { max-height: none; }
   .view-confirm {
     display: grid;
     grid-template-rows: minmax(0, 1fr);
@@ -629,10 +632,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .rows { min-height: 24px; }
   .blade { min-height: max(24px, 3.65cqw); }
   .view-device .blade { min-height: max(34px, 6.6cqw); }
-  .save-detail { left: 5%; width: 31%; bottom: 19%; }
+  .save-detail { left: 5%; width: 31%; }
   .playback-readout { left: 5%; width: 31%; }
   .playback-readout output { flex-wrap: wrap; }
   .settings-clock { left: 9%; }
+  :is(.save-detail, .playback-readout, .settings-clock) { bottom: calc(9% + 27px); }
   .view-player .rows { max-height: 22cqw; }
 }
 
@@ -650,6 +654,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 [data-reduced-motion] .blade:hover { translate: none; }
 @media (forced-colors: active) {
   .blade.focused { outline: 2px solid Highlight; outline-offset: -2px; }
+  .prompt:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
   .view-home .blade-label[data-glyph] { color: ButtonText; }
   .view-home .blade-label::after { display: none; }
   .live-heading { height: auto; font-size: max(17px, 2.13cqw); }

@@ -1,7 +1,7 @@
 import {
-  AdditiveBlending, BackSide, BoxGeometry, BufferGeometry, Color, DoubleSide, Float32BufferAttribute,
-  Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  ShaderMaterial, SphereGeometry, Vector3,
+  AdditiveBlending, BackSide, BoxGeometry, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DoubleSide,
+  Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, type Material, Mesh, MeshBasicMaterial,
+  MeshStandardMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry, TorusGeometry, Vector3,
 } from "three";
 
 const orbVertex = `
@@ -115,32 +115,7 @@ export function makeOrbs() {
   }
   memory.add(memoryBrackets);
 
-  const consoleModel = new Group();
-  const casing = new MeshStandardMaterial({ color: 0x65772b, roughness: .54, metalness: .24,
-    emissive: 0x29350b, emissiveIntensity: .45 });
-  const ridge = new MeshStandardMaterial({ color: 0xa4b655, roughness: .43, metalness: .23,
-    emissive: 0x34410e, emissiveIntensity: .36 });
-  const dark = new MeshStandardMaterial({ color: 0x171f0b, roughness: .76 });
-  function box(width: number, height: number, depth: number, material: MeshStandardMaterial,
-    x = 0, y = 0, z = 0) {
-    const part = new Mesh(new BoxGeometry(width, height, depth), material);
-    part.position.set(x, y, z);
-    consoleModel.add(part);
-    return part;
-  }
-  box(1.77, .39, 1.15, casing);
-  box(1.63, .12, 1.04, dark, 0, -.22);
-  box(1.06, .04, .095, dark, 0, .095, .583);
-  box(.18, .022, .12, ridge, 0, .23, -.035);
-  for (const angle of [-.5, .5]) {
-    box(1.73, .075, .31, casing, 0, .19).rotation.y = angle;
-  }
-  for (let i = 0; i < 9; i++) {
-    for (const side of [-1, 1]) {
-      box(.43, .028, .027, ridge, side * .645, .21, -.46 + i * .115);
-    }
-  }
-  for (const x of [-.66, -.4, .4, .66]) box(.115, .075, .018, dark, x, -.086, .583);
+  const consoleModel = makeConsole();
   consoleModel.rotation.set(.46, -.51, .11);
   memory.add(consoleModel);
 
@@ -166,6 +141,180 @@ export function makeOrbs() {
       musicCore.uniforms.energy.value = energy;
       musicCore.uniforms.brightness.value = subdued ? .3 : 1;
       musicShell.uniforms.brightness.value = subdued ? .43 : 1;
+    },
+  };
+}
+
+export type Instrument = "clock" | "globe" | "speaker" | "display" | "console";
+
+function makeConsole() {
+  const model = new Group();
+  const casing = new MeshStandardMaterial({ color: 0x65772b, roughness: .54, metalness: .24,
+    emissive: 0x29350b, emissiveIntensity: .45 });
+  const ridge = new MeshStandardMaterial({ color: 0xa4b655, roughness: .43, metalness: .23,
+    emissive: 0x34410e, emissiveIntensity: .36 });
+  const dark = new MeshStandardMaterial({ color: 0x171f0b, roughness: .76 });
+  function box(width: number, height: number, depth: number, material: MeshStandardMaterial,
+    x = 0, y = 0, z = 0) {
+    const part = new Mesh(new BoxGeometry(width, height, depth), material);
+    part.position.set(x, y, z);
+    model.add(part);
+    return part;
+  }
+  box(1.77, .39, 1.15, casing);
+  box(1.63, .12, 1.04, dark, 0, -.22);
+  box(1.06, .04, .095, dark, 0, .095, .583);
+  box(.18, .022, .12, ridge, 0, .23, -.035);
+  for (const angle of [-.5, .5]) {
+    box(1.73, .075, .31, casing, 0, .19).rotation.y = angle;
+  }
+  for (let i = 0; i < 9; i++) {
+    for (const side of [-1, 1]) {
+      box(.43, .028, .027, ridge, side * .645, .21, -.46 + i * .115);
+    }
+  }
+  for (const x of [-.66, -.4, .4, .66]) box(.115, .075, .018, dark, x, -.086, .583);
+  return model;
+}
+
+function instrumentMaterials() {
+  return {
+    chrome: new MeshStandardMaterial({ color: 0xc3d0a6, roughness: .34, metalness: .3,
+      emissive: 0x2c3c10, emissiveIntensity: .5 }),
+    face: new MeshStandardMaterial({ color: 0x56634a, roughness: .62, emissive: 0x16230a, emissiveIntensity: .6 }),
+    light: new MeshStandardMaterial({ color: 0xe4ecd2, roughness: .3, metalness: .2,
+      emissive: 0x3d4f1a, emissiveIntensity: .5 }),
+    dark: new MeshStandardMaterial({ color: 0x18220c, roughness: .7, side: DoubleSide }),
+    glass: new MeshStandardMaterial({ color: 0x2f6a12, roughness: .35, emissive: 0x1b4a06, emissiveIntensity: .7 }),
+    glow: new MeshBasicMaterial({ color: 0x7fd12a }),
+    line: new LineBasicMaterial({ color: 0xc8f06a }),
+  };
+}
+
+function part(parent: Group, geometry: BufferGeometry, material: Material, x = 0, y = 0, z = 0) {
+  const mesh = new Mesh(geometry, material);
+  mesh.position.set(x, y, z);
+  parent.add(mesh);
+  return mesh;
+}
+
+const facing = (mesh: Mesh) => {
+  mesh.rotation.x = Math.PI / 2;
+  return mesh;
+};
+
+export function makeSettingsInstruments() {
+  const tau = Math.PI * 2;
+  const group = new Group();
+  group.position.set(-1.82, .37, -21.75);
+  const shell = orbMaterial(true);
+  const capsule = new Mesh(new SphereGeometry(1.54, 56, 32), shell);
+  capsule.renderOrder = 1;
+  const stage = new Group();
+  group.add(stage, capsule);
+
+  const clock = new Group();
+  const hourHand = new Group();
+  const minuteHand = new Group();
+  {
+    const m = instrumentMaterials();
+    facing(part(clock, new CylinderGeometry(.98, .98, .3, 64), m.chrome));
+    part(clock, new TorusGeometry(.92, .065, 16, 72), m.light, 0, 0, .16);
+    part(clock, new CircleGeometry(.9, 64), m.face, 0, 0, .151);
+    for (let i = 0; i < 12; i++) {
+      const angle = i / 12 * tau;
+      const long = i % 3 === 0;
+      part(clock, new BoxGeometry(.045, long ? .16 : .09, .02), m.light,
+        Math.sin(angle) * .72, Math.cos(angle) * .72, .165).rotation.z = -angle;
+    }
+    hourHand.position.z = .175;
+    minuteHand.position.z = .19;
+    part(hourHand, new BoxGeometry(.075, .44, .02), m.light, 0, .19);
+    part(minuteHand, new BoxGeometry(.05, .66, .02), m.light, 0, .3);
+    clock.add(hourHand, minuteHand);
+    facing(part(clock, new CylinderGeometry(.07, .07, .06, 24), m.chrome, 0, 0, .21));
+    part(clock, new CylinderGeometry(.22, .3, .18, 32), m.chrome, 0, -1.02);
+    clock.rotation.set(-.06, .38, 0);
+  }
+
+  const globe = new Group();
+  const spin = new Group();
+  {
+    const m = instrumentMaterials();
+    part(spin, new SphereGeometry(.86, 48, 32), m.glass);
+    const lines: number[] = [];
+    const point = (lat: number, lon: number) =>
+      [.875 * Math.cos(lat) * Math.sin(lon), .875 * Math.sin(lat), .875 * Math.cos(lat) * Math.cos(lon)];
+    for (let step = 0; step < 48; step++) {
+      const a = step / 48 * tau;
+      const b = (step + 1) / 48 * tau;
+      for (let lon = 0; lon < 6; lon++) {
+        lines.push(...point(a, lon * Math.PI / 6), ...point(b, lon * Math.PI / 6));
+      }
+      for (const lat of [-60, -30, 0, 30, 60]) {
+        const r = lat * Math.PI / 180;
+        lines.push(...point(r, a), ...point(r, b));
+      }
+    }
+    spin.add(new LineSegments(new BufferGeometry().setAttribute("position", new Float32BufferAttribute(lines, 3)), m.line));
+    globe.add(spin);
+    globe.rotation.set(.12, 0, .41);
+  }
+
+  const speaker = new Group();
+  {
+    const m = instrumentMaterials();
+    facing(part(speaker, new CylinderGeometry(.9, .9, .34, 64, 1, true), m.chrome));
+    part(speaker, new CircleGeometry(.9, 64), m.dark, 0, 0, -.17);
+    part(speaker, new TorusGeometry(.86, .05, 16, 64), m.light, 0, 0, .17);
+    part(speaker, new TorusGeometry(.72, .06, 16, 64), m.dark, 0, 0, .17);
+    facing(part(speaker, new CylinderGeometry(.7, .24, .26, 64, 1, true), m.dark, 0, 0, .04));
+    facing(part(speaker, new SphereGeometry(.24, 32, 16, 0, tau, 0, Math.PI / 2), m.light, 0, 0, -.06));
+    speaker.rotation.set(-.04, .4, 0);
+  }
+
+  const display = new Group();
+  {
+    const m = instrumentMaterials();
+    part(display, new BoxGeometry(1.5, 1.12, .8), m.chrome, 0, .05, -.1);
+    part(display, new BoxGeometry(1, .75, .5), m.chrome, 0, .05, -.6);
+    part(display, new BoxGeometry(1.3, .92, .04), m.dark, 0, .05, .31);
+    part(display, new PlaneGeometry(1.14, .8), m.glow, 0, .05, .335);
+    part(display, new CylinderGeometry(.18, .34, .22, 32), m.chrome, 0, -.62, -.1);
+    display.rotation.set(-.05, .4, 0);
+  }
+
+  const consoleModel = makeConsole();
+  consoleModel.scale.setScalar(.95);
+  consoleModel.rotation.set(.46, -.51, .11);
+
+  const instruments = Object.entries({ clock, globe, speaker, display, console: consoleModel }).map(([name, model]) => {
+    const materials = new Set<Material>();
+    model.traverse(child => {
+      if (child instanceof Mesh || child instanceof LineSegments) materials.add(child.material as Material);
+    });
+    for (const material of materials) material.transparent = true;
+    stage.add(model);
+    return { name, model, materials, level: 0 };
+  });
+
+  return {
+    group,
+    animate(time: number, stepped: boolean) {
+      shell.uniforms.time.value = time;
+      stage.rotation.y = .06 * Math.sin(time * .3);
+      spin.rotation.y = time * .12;
+      const now = new Date();
+      const minutes = now.getMinutes() + (stepped ? 0 : (now.getSeconds() + now.getMilliseconds() / 1000) / 60);
+      minuteHand.rotation.z = -minutes / 60 * tau;
+      hourHand.rotation.z = -(now.getHours() % 12 + minutes / 60) / 12 * tau;
+    },
+    select(name: Instrument, step: number) {
+      for (const item of instruments) {
+        item.level = item.name === name ? Math.min(1, item.level + step) : Math.max(0, item.level - step);
+        item.model.visible = item.level > 0;
+        for (const material of item.materials) material.opacity = item.level;
+      }
     },
   };
 }
