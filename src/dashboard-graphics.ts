@@ -39,6 +39,7 @@ function instrumentFor(route: DashboardRoute): Instrument {
 export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => number | undefined) {
   const renderer = new WebGLRenderer({ antialias: true, failIfMajorPerformanceCaveat: true });
   const canvas = renderer.domElement;
+  const gl = renderer.getContext();
   canvas.className = "dashboard-graphics";
   canvas.setAttribute("aria-hidden", "true");
 
@@ -75,7 +76,9 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
     stage.toggleAttribute("data-3d", visible);
   }
 
-  const canDraw = () => !failed && !lost && !hidden && route !== undefined;
+  const canDraw = () => !failed && !lost && !hidden && route !== undefined
+    && !stage.hasAttribute("data-startup-handoff")
+    && (showing || !stage.hasAttribute("data-route-transition"));
 
   function queueFrame() {
     if (!request && canDraw()) request = requestAnimationFrame(draw);
@@ -84,7 +87,7 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
   function sync() {
     hidden = stage.hasAttribute("data-hidden") || document.hidden;
     reduced = stage.hasAttribute("data-reduced-motion");
-    frozen = stage.hasAttribute("data-save-modal");
+    frozen = stage.hasAttribute("data-modal");
     if (!canDraw() || starting || reduced || frozen) {
       cancelAnimationFrame(request);
       request = 0;
@@ -98,8 +101,8 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
     const { clientWidth: width, clientHeight: height } = stage;
     if (!width || !height) return false;
 
-    // Fit the stage into a 1080p drawing buffer even on high-density displays.
-    const ratio = Math.min(devicePixelRatio, 1920 / width, 1080 / height);
+    // Cap decorative pixels at 720p; the HTML controls still render at display resolution.
+    const ratio = Math.min(devicePixelRatio, 1280 / width, 720 / height);
     const bufferWidth = Math.max(1, Math.floor(width * ratio));
     const bufferHeight = Math.max(1, Math.floor(height * ratio));
     if (canvas.width !== bufferWidth || canvas.height !== bufferHeight) {
@@ -140,9 +143,9 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
     const showsMusic = includesView(collectionView) || includesView(playerView);
     const showsSettings = includesView(settingsView);
     const showsLive = includesView(liveView);
-    const showsMemory = !showsMusic && !showsSettings && !showsLive;
+    const showsMemory = includesView(deviceView) || includesView(savesView);
     orbs.showMusic(showsMusic, energy, subdued);
-    orbs.home.visible = showsMemory || includesView(homeView);
+    orbs.home.visible = includesView(homeView);
     orbs.memory.visible = showsMemory;
     settings.group.visible = showsSettings;
     liveShell.visible = showsLive;
@@ -168,9 +171,12 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
     try {
       renderer.render(scene, camera);
     } catch (error) {
-      failed = true;
-      console.error("Could not render the dashboard scene.", error);
+      if (!gl.isContextLost()) {
+        failed = true;
+        console.error("Could not render the dashboard scene.", error);
+      }
     }
+    lost = gl.isContextLost();
     showCanvas(!failed && !lost);
     if (moving && (travel || (!showsMusic && !showsLive) || target !== undefined || energy > 0)) {
       queueFrame();
@@ -181,7 +187,6 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
 
   renderer.debug.onShaderError = (_gl, _program, vertex, fragment) => {
     failed = true;
-    const gl = renderer.getContext();
     console.error("Could not compile the dashboard scene.", gl.getShaderInfoLog(vertex), gl.getShaderInfoLog(fragment));
   };
   canvas.addEventListener("webglcontextlost", event => {
@@ -199,7 +204,7 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
   window.addEventListener("resize", invalidateSize);
   new MutationObserver(sync).observe(stage, {
     attributes: true,
-    attributeFilter: ["data-hidden", "data-reduced-motion", "data-save-modal"],
+    attributeFilter: ["data-hidden", "data-reduced-motion", "data-modal", "data-route-transition"],
   });
 
   return {

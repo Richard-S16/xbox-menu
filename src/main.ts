@@ -191,9 +191,9 @@ function syncFocus(restoreScroll = false) {
 }
 
 function setStatus(message: string, state: "progress" | "error" = "error") {
-  status.textContent = message;
-  status.hidden = !message;
   status.dataset.state = state;
+  status.textContent = message;
+  if (message && status.closest(".controls")) status.scrollIntoView({ block: "nearest" });
 }
 
 const saveSize = (save: Save) => t("{count} blocks", { count: save.blocks });
@@ -211,7 +211,9 @@ function saveName(save: Save) {
 
 function updateClock() {
   if (!clock) return;
-  clock.textContent = clockFormat.format();
+  const time = clockFormat.format();
+  if (clock.textContent === time) return;
+  clock.textContent = time;
   graphics?.redraw();
 }
 
@@ -278,15 +280,18 @@ function settingsRows(route: Setting, panel: HTMLElement): Row[] {
           run: () => void changePreferences({ muted: !preferences.muted }) },
       ];
     }
-    case "video":
+    case "video": {
+      const systemControlsMotion = systemMotion.matches;
       return [
         { id: "fullscreen", label: t("Window Mode"),
           note: desktop || document.fullscreenEnabled ? windowMode() : t("Unavailable"),
           run: desktop || document.fullscreenEnabled ? toggleFullscreen : undefined },
-        { id: "motion", label: t("Reduced Motion"), note: onOff(preferences.reducedMotion),
-          pressed: preferences.reducedMotion,
-          run: () => void changePreferences({ reducedMotion: !preferences.reducedMotion }) },
+        { id: "motion", label: t("Reduced Motion"),
+          note: systemControlsMotion ? t("On (system)") : onOff(preferences.reducedMotion),
+          pressed: reducedMotion(),
+          run: systemControlsMotion ? undefined : () => void changePreferences({ reducedMotion: !preferences.reducedMotion }) },
       ];
+    }
     case "system": {
       const info = element("dl", "system-info");
       info.append(
@@ -633,6 +638,13 @@ function confirmation(view: HTMLElement, panel: HTMLElement, title: string, mess
   panel.append(copy);
 }
 
+const homeTravel: Partial<Record<DashboardRoute, { duration: number; reveal: number }>> = {
+  device: { duration: 650, reveal: .5 },
+  collection: { duration: 600, reveal: .45 },
+  settings: { duration: 675, reveal: .56 },
+  live: { duration: 700, reveal: .82 },
+};
+
 async function animateChange(change: () => void, destination: Frame["route"], returning = false) {
   const frame = current();
   const origin = frame.route;
@@ -644,17 +656,20 @@ async function animateChange(change: () => void, destination: Frame["route"], re
     panel: scene.querySelector<HTMLElement>(".controls")?.scrollTop ?? 0,
   };
   transition = true;
+  dashboard.setAttribute("data-route-transition", "");
   scene.inert = true;
   input.block();
-  dashboard.toggleAttribute("data-save-modal", origin === "confirm" || destination === "confirm");
+  dashboard.toggleAttribute("data-modal", modal);
   const reduced = reducedMotion();
-  const travelDuration = 650;
+  const timing = origin === "home" ? homeTravel[destination] : destination === "home" ? homeTravel[origin] : undefined;
+  const travelDuration = timing?.duration ?? 650;
+  const reveal = timing?.reveal ?? .5;
   const cameraTravel = !fade && graphics?.beginTravel(destination, travelDuration);
   const depth = !reduced && !fade && !cameraTravel;
   // Swap close to the Live endpoint so the message and Back prompt can stay at full opacity over the shell.
   const leavingLive = cameraTravel && origin === "live";
   const enteringLive = cameraTravel && destination === "live";
-  const departureShare = leavingLive ? .15 : enteringLive ? .85 : .5;
+  const departureShare = returning ? 1 - reveal : reveal;
   try {
     await scene.animate([
       { transform: "scale(1)", opacity: 1 },
@@ -670,7 +685,8 @@ async function animateChange(change: () => void, destination: Frame["route"], re
       easing: "cubic-bezier(.18,.72,.26,1)" }).finished.catch(() => {});
   } finally {
     if (cameraTravel) graphics?.endTravel();
-    dashboard.toggleAttribute("data-save-modal", current().route === "confirm");
+    dashboard.toggleAttribute("data-modal", isModal(current().route));
+    dashboard.removeAttribute("data-route-transition");
     transition = false;
     scene.inert = false;
     input.block();
@@ -952,7 +968,10 @@ document.addEventListener("pointerdown", () => {
   if (!startup.isConnected && sounds.ambient.paused) play("ambient");
 }, { passive: true });
 
-systemMotion.addEventListener("change", applyPreferences);
+systemMotion.addEventListener("change", () => {
+  applyPreferences();
+  if (!busy && !transition && current().route === "video") render();
+});
 window.setInterval(updateClock, 1000);
 let visibilityCheck = 0;
 async function syncVisibility() {
@@ -1032,12 +1051,6 @@ async function startDashboard() {
   applyPreferences();
   render();
   setStatus(message);
-  void import("./dashboard-graphics.ts").then(({ createDashboardGraphics }) => {
-    graphics = createDashboardGraphics(dashboard, () => player.energy);
-    if (!startup.isConnected) graphics.finishStartup();
-    graphics.show(current().route);
-  }).catch(error => console.warn("Dashboard graphics are unavailable.", error));
-  const homeArt = Promise.allSettled(Array.from(scene.querySelectorAll("img"), image => image.decode()));
   if (!skipIntro.signal.aborted) {
     const skipButton = prompt(t("Skip Intro"), "A", () => skipIntro.abort());
     skipButton.tabIndex = 0;
@@ -1049,15 +1062,26 @@ async function startDashboard() {
     startup.append(skipButton);
     if (document.hasFocus()) skipButton.focus({ preventScroll: true });
   }
-  const [skipped] = await Promise.all([playIntro(intro, skipIntro.signal), homeArt]);
-  // Let the decoded Home scene paint behind the intro before taking it away.
-  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  const handoff = playIntro(intro, skipIntro.signal).then(revealHome);
+  void import("./dashboard-graphics.ts").then(async ({ createDashboardGraphics }) => {
+    if (dashboard.hasAttribute("data-startup-handoff")) await handoff;
+    graphics = createDashboardGraphics(dashboard, () => player.energy);
+    if (!startup.isConnected) graphics.finishStartup();
+    graphics.show(current().route);
+  }).catch(error => console.warn("Dashboard graphics are unavailable.", error));
+  return handoff;
+}
+
+async function revealHome(skipped: boolean) {
   if (skipped && !reducedMotion()) {
+    // Keep whichever Home frame is ready in place for the duration of the fade.
+    dashboard.setAttribute("data-startup-handoff", "");
     await startup.animate([{ opacity: 1 }, { opacity: 0 }], {
       duration: 150, easing: "cubic-bezier(.23,1,.32,1)", fill: "forwards",
     }).finished.catch(() => {});
   }
   startup.remove();
+  dashboard.removeAttribute("data-startup-handoff");
   graphics?.finishStartup();
   intro.removeAttribute("src");
   intro.load();

@@ -1,8 +1,9 @@
 import {
-  AdditiveBlending, BackSide, BoxGeometry, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DoubleSide,
+  AdditiveBlending, BoxGeometry, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DoubleSide,
   ExtrudeGeometry, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, type Material, Mesh, MeshBasicMaterial,
   MeshStandardMaterial, PlaneGeometry, ShaderMaterial, Shape, SphereGeometry, TorusGeometry, Vector3,
 } from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const orbVertex = `
   varying vec3 surface;
@@ -154,19 +155,18 @@ function makeConsole() {
   const ridge = new MeshStandardMaterial({ color: 0xa4b655, roughness: .43, metalness: .23,
     emissive: 0x34410e, emissiveIntensity: .36 });
   const dark = new MeshStandardMaterial({ color: 0x171f0b, roughness: .76 });
+  const parts = new Map<MeshStandardMaterial, BoxGeometry[]>([[casing, []], [ridge, []], [dark, []]]);
   function box(width: number, height: number, depth: number, material: MeshStandardMaterial,
-    x = 0, y = 0, z = 0) {
-    const part = new Mesh(new BoxGeometry(width, height, depth), material);
-    part.position.set(x, y, z);
-    model.add(part);
-    return part;
+    x = 0, y = 0, z = 0, yaw = 0) {
+    const geometry = new BoxGeometry(width, height, depth).rotateY(yaw).translate(x, y, z);
+    parts.get(material)!.push(geometry);
   }
   box(1.77, .39, 1.15, casing);
   box(1.63, .12, 1.04, dark, 0, -.22);
   box(1.06, .04, .095, dark, 0, .095, .583);
   box(.18, .022, .12, ridge, 0, .23, -.035);
   for (const angle of [-.5, .5]) {
-    box(1.73, .075, .31, casing, 0, .19).rotation.y = angle;
+    box(1.73, .075, .31, casing, 0, .19, 0, angle);
   }
   for (let i = 0; i < 9; i++) {
     for (const side of [-1, 1]) {
@@ -174,6 +174,10 @@ function makeConsole() {
     }
   }
   for (const x of [-.66, -.4, .4, .66]) box(.115, .075, .018, dark, x, -.086, .583);
+  for (const [material, geometries] of parts) {
+    // Each batch is made from indexed boxes with the same attributes.
+    model.add(new Mesh(mergeGeometries(geometries)!, material));
+  }
   return model;
 }
 
@@ -221,12 +225,14 @@ export function makeSettingsInstruments() {
     facing(part(clock, new CylinderGeometry(.98, .98, .3, 64), m.chrome));
     part(clock, new TorusGeometry(.92, .065, 16, 72), m.light, 0, 0, .16);
     part(clock, new CircleGeometry(.9, 64), m.face, 0, 0, .151);
+    const ticks: BoxGeometry[] = [];
     for (let i = 0; i < 12; i++) {
       const angle = i / 12 * tau;
       const long = i % 3 === 0;
-      part(clock, new BoxGeometry(.045, long ? .16 : .09, .02), m.light,
-        Math.sin(angle) * .72, Math.cos(angle) * .72, .165).rotation.z = -angle;
+      ticks.push(new BoxGeometry(.045, long ? .16 : .09, .02).rotateZ(-angle)
+        .translate(Math.sin(angle) * .72, Math.cos(angle) * .72, .165));
     }
+    part(clock, mergeGeometries(ticks)!, m.light);
     hourHand.position.z = .175;
     minuteHand.position.z = .19;
     part(hourHand, new BoxGeometry(.075, .44, .02), m.light, 0, .19);
@@ -433,7 +439,5 @@ export function makeCellWall() {
   wall.add(new LineSegments(geometry(veins, veinColors),
     new LineBasicMaterial({ vertexColors: true, blending: AdditiveBlending, transparent: true,
       opacity: .43, depthWrite: false })));
-  wall.add(new Mesh(new SphereGeometry(48, 16, 12),
-    new MeshBasicMaterial({ color: 0x080f03, side: BackSide })));
   return wall;
 }

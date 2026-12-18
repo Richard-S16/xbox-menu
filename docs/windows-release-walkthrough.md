@@ -16,6 +16,25 @@ Use the NSIS installer from `src-tauri/target/release/bundle/nsis/`, a Windows t
 | Three.js Settings | Open Settings from Home. The camera rises over the Home orb on a different path from Memory, lands on the clock beside the list, and Back retraces it to the focused Settings row. Compare the clock's hands with the PC clock and the readout; switch 12/24-hour and check that only the readout changes. Open each category: the globe, speaker, display, and console fade in place while the list stays put, and Back restores the originating row. Change volume, mute, window mode, and reduced motion and confirm they apply immediately. With reduced motion the hands jump once a minute and nothing else moves. With WebGL disabled, the clock still appears on every Settings screen. |
 | Held input | Hold a direction, check the 300/120 ms repeat and stop at an edge. Hold A or B through a scene transition. Disconnect or minimize while holding a direction, then reconnect or restore; held input is ignored until neutral. Check the stick around the 55% engage and 40% release thresholds. |
 
+## Milestone 9 — Startup handoff and full-dashboard review
+
+In the browser, block the request for `xbox-boot.mp4`, then repeat with the graphics module delayed past the end of the clip or a skip. Home should become interactive on Music with the still art if needed. When graphics eventually load, there should be one canvas and focus should stay put. With reduced motion enabled, confirm that startup never requests the clip.
+
+At a 1920×1080 stage size in WebView2, record Home idle and both directions of Memory, Music, Xbox Live, and Settings. Compare frame intervals with the 16.7 ms budget for 60 fps. The canvas is capped at 1280×720; the HTML still uses the full stage resolution. Minimize on Home and confirm that canvas rendering stops. In a test session, use the `WEBGL_lose_context` extension to lose the context during a transition, let the route settle with still art, then restore the context. The canvas should resume on that route with the same focus and without any transition replay.
+
+### Retail comparison
+
+- Home preserves the left orb, right-hand menu, and bright selection strip. The reconstructed orb has a smoother core and fewer layered highlights than the retail capture.
+- Memory and Settings use reconstructed hard-disk and clock geometry against the shared cell wall. Their materials and silhouettes differ from the original scene models. Xbox Live retains its curved shell and wordmark; the offline panel replaces the service content shown in the reference.
+- The Music player retains the magenta core and left-hand orb. The track list and transport controls are laid out for local files and omit the retail CD-copy controls.
+- The original boot clip and bundled transition cues are retained. The two transition samples run about 1.34 s and 1.40 s, so their tails continue after the shorter camera moves. The retail dashboard’s full ambient mix and per-scene cue variants are not reproduced.
+
+### Windows review results
+
+The packaged WebView2 test build completed all four Home round trips and restored focus after context loss and an F11 fullscreen round trip. The canvas issued no draws during the minimized sample and resumed on Home.
+
+At a 1920×1080 stage size on Intel graphics (ANGLE/D3D11), with the 1280×720 canvas, the polish pass improved Home idle from 27.7 ms median / 55.5 ms p95 to 21.0 / 49.5 ms. Across all eight directions, transition intervals were 20.8–21.0 ms median and 28.0–62.6 ms p95 after the pass. In OpenCode’s browser, Home went from 41 WebGL draw calls per frame to 7. WebView2 still missed the 60 fps target. Physical-controller acceptance remains open; Windows reported no connected XInput device.
+
 ## Persistence failure
 
 After changing a setting at least once, use PowerShell in the test account to hold the dashboard lock. Toggle Window Mode from Video; it should return to its previous mode, keep focus, and show an error. Once the lock is released, retry and verify it persists after relaunch.
