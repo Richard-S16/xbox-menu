@@ -75,6 +75,7 @@ const portuguese = {
   "Windowed": "Em janela",
   "Fullscreen": "Tela cheia",
   "Reduced Motion": "Reduzir movimento",
+  "On (system)": "Ativado (sistema)",
   "App Version": "Versão do aplicativo",
   "Retail Reference": "Referência original",
   "Original Xbox dashboard": "Painel do Xbox original",

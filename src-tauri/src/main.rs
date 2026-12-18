@@ -54,13 +54,15 @@ fn main() {
                 responder.respond(music::serve(&app.state::<dashboard::Store>(), request));
             });
         })
-        .manage(controller::WatchGeneration::default())
+        .manage(controller::ControllerWatch::default())
         .setup(|app| {
             let directory = app.path().app_local_data_dir()?;
             app.manage(dashboard::Store::new(directory.clone()));
             app.manage(saves::Store::new(directory));
-            #[cfg(windows)]
             if let Some(window) = app.get_webview_window("main") {
+                app.state::<controller::ControllerWatch>()
+                    .track_focus(&window);
+                #[cfg(windows)]
                 configure_dashboard_webview(&window)?;
             }
             Ok(())

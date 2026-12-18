@@ -2,15 +2,30 @@ use serde::Serialize;
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
     time::Duration,
 };
-use tauri::{Manager, State, WebviewWindow, ipc::Channel};
+use tauri::{Manager, State, WebviewWindow, WindowEvent, ipc::Channel};
 
 #[derive(Default)]
-pub struct WatchGeneration(Arc<AtomicUsize>);
+pub struct ControllerWatch {
+    generation: Arc<AtomicUsize>,
+    focused: Arc<AtomicBool>,
+}
+
+impl ControllerWatch {
+    pub fn track_focus(&self, window: &WebviewWindow) {
+        let focused = Arc::clone(&self.focused);
+        focused.store(window.is_focused().unwrap_or(false), Ordering::Relaxed);
+        window.on_window_event(move |event| {
+            if let WindowEvent::Focused(value) = event {
+                focused.store(*value, Ordering::Relaxed);
+            }
+        });
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,20 +41,21 @@ pub struct PadState {
 #[tauri::command]
 pub fn watch_controller(
     window: WebviewWindow,
-    watcher: State<'_, WatchGeneration>,
+    watcher: State<'_, ControllerWatch>,
     on_state: Channel<Option<PadState>>,
 ) {
     let app = window.app_handle().clone();
     let label = window.label().to_owned();
-    let generation = Arc::clone(&watcher.0);
+    let generation = Arc::clone(&watcher.generation);
+    let focused = Arc::clone(&watcher.focused);
     let subscription = generation.fetch_add(1, Ordering::Relaxed) + 1;
     thread::spawn(move || {
         let mut previous = None;
         while generation.load(Ordering::Relaxed) == subscription {
-            let Some(window) = app.get_webview_window(&label) else {
+            if app.get_webview_window(&label).is_none() {
                 break;
-            };
-            let state = if window.is_focused().unwrap_or(false) {
+            }
+            let state = if focused.load(Ordering::Relaxed) {
                 read_controller(previous.map(|state: PadState| state.port))
             } else {
                 None
@@ -50,7 +66,7 @@ pub fn watch_controller(
                 }
                 previous = state;
             }
-            thread::sleep(Duration::from_millis(8));
+            thread::sleep(Duration::from_millis(if state.is_some() { 8 } else { 24 }));
         }
     });
 }
