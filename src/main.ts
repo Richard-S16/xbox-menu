@@ -16,12 +16,13 @@ import "./style.css";
 
 type Save = { id: string; title: string; name: string; blocks: number };
 type Setting = "clock" | "language" | "audio" | "video" | "system";
-type Frame = { focus: string; scroll?: number } & (
+type Frame = { focus: string; scroll?: { list: number; panel: number } } & (
   { route: "home" | "device" | "saves" | "collection" | "live" | "settings" | Setting }
   | { route: "actions" | "confirm"; save: Save }
   | { route: "player"; track?: number }
   | { route: "track-actions" | "track-confirm"; track: number }
 );
+export type DashboardRoute = Frame["route"];
 type Row = {
   id: string; label: string; note?: string; run?: () => void;
   group?: "transport"; pressed?: boolean; track?: number; playing?: boolean;
@@ -34,6 +35,8 @@ const scene = document.querySelector<HTMLElement>("#scene")!;
 const status = document.querySelector<HTMLElement>("#status")!;
 const startup = document.querySelector<HTMLElement>("#startup")!;
 const intro = startup.querySelector("video")!;
+const liveMark = art("live-mark");
+liveMark.addEventListener("load", () => liveMark.parentElement?.classList.add("has-live-mark"));
 const skipIntro = new AbortController();
 const stack: Frame[] = [{ route: "home", focus: "music" }];
 const current = () => stack.at(-1)!;
@@ -164,17 +167,18 @@ function syncFocus(restoreScroll = false) {
   selectPrompt.querySelector(".prompt-label")!.textContent = selected.row.icon ? selected.row.label : t("Select");
   if (canFocus) {
     const button = selected.button;
-    const list = scene.querySelector<HTMLElement>(".rows");
+    const panel = button.closest<HTMLElement>(".controls")!;
+    const list = panel.querySelector<HTMLElement>(".rows");
     button.focus({ preventScroll: true });
-    if (list) {
-      if (restoreScroll) list.scrollTop = frame.scroll ?? 0;
-      const panel = button.closest(".controls");
-      if ((selected.row.group !== "transport" && list.scrollHeight > list.clientHeight) ||
-          (panel && panel.scrollHeight > panel.clientHeight)) {
-        button.scrollIntoView({ block: "nearest", inline: "nearest" });
-      }
-      frame.scroll = list.scrollTop;
+    if (restoreScroll) {
+      panel.scrollTop = frame.scroll?.panel ?? 0;
+      if (list) list.scrollTop = frame.scroll?.list ?? 0;
     }
+    if (panel.scrollHeight > panel.clientHeight ||
+        (selected.row.group !== "transport" && list && list.scrollHeight > list.clientHeight)) {
+      button.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    frame.scroll = { list: list?.scrollTop ?? 0, panel: panel.scrollTop };
   }
   if (saveDetail) {
     const save = saves.find(save => save.id === frame.focus);
@@ -502,7 +506,7 @@ function render() {
       const track = tracks.find(track => track.id === frame.track)!;
       view.append(art("music-orb"));
       confirmation(view, panel, t("Remove track?"), t("The original file will stay on your PC."),
-        element("p", "confirm-target", track.name));
+        trackName(track, "confirm-target"));
       rows = [
         { id: "cancel", label: t("Cancel"), run: back },
         { id: "confirm", label: t("Remove"), destructive: true, run: () => void removeTrack(track.id) },
@@ -511,8 +515,9 @@ function render() {
     }
     case "live": {
       const heading = element("h1", "live-heading", "Xbox Live");
-      heading.append(art("live-mark"));
-      panel.append(heading, element("h2", "plate-heading", t("Offline")),
+      heading.classList.toggle("has-live-mark", liveMark.naturalWidth > 0);
+      heading.append(liveMark);
+      panel.append(heading, element("h2", "live-state", t("Offline")),
         element("p", "panel-copy", t("This dashboard does not connect to Xbox Live.")));
       rows = [];
       break;
@@ -604,8 +609,8 @@ function render() {
   syncFocus(true);
 }
 
-function trackName(track: Track) {
-  const name = element("p", "panel-copy track-title", track.name);
+function trackName(track: Track, className = "panel-copy") {
+  const name = element("p", `${className} track-title`, track.name);
   name.title = track.name;
   return name;
 }
@@ -634,7 +639,10 @@ async function animateChange(change: () => void, destination: Frame["route"], re
   const modal = isModal(origin) || isModal(destination);
   const fade = modal || (isSaveView(origin) && isSaveView(destination))
     || (isSettingsView(origin) && isSettingsView(destination));
-  frame.scroll = scene.querySelector<HTMLElement>(".rows")?.scrollTop;
+  frame.scroll = {
+    list: scene.querySelector<HTMLElement>(".rows")?.scrollTop ?? 0,
+    panel: scene.querySelector<HTMLElement>(".controls")?.scrollTop ?? 0,
+  };
   transition = true;
   scene.inert = true;
   input.block();
@@ -643,18 +651,22 @@ async function animateChange(change: () => void, destination: Frame["route"], re
   const travelDuration = 650;
   const cameraTravel = !fade && graphics?.beginTravel(destination, travelDuration);
   const depth = !reduced && !fade && !cameraTravel;
+  // Swap close to the Live endpoint so the message and Back prompt can stay at full opacity over the shell.
+  const leavingLive = cameraTravel && origin === "live";
+  const enteringLive = cameraTravel && destination === "live";
+  const departureShare = leavingLive ? .15 : enteringLive ? .85 : .5;
   try {
     await scene.animate([
       { transform: "scale(1)", opacity: 1 },
-      { transform: `scale(${depth ? (returning ? .65 : 1.55) : 1})`, opacity: 0 },
-    ], { duration: cameraTravel ? travelDuration / 2 : reduced ? 60 : modal ? 75 : fade ? 65 : 250,
+      { transform: `scale(${depth ? (returning ? .65 : 1.55) : 1})`, opacity: leavingLive ? 1 : 0 },
+    ], { duration: cameraTravel ? travelDuration * departureShare : reduced ? 60 : modal ? 75 : fade ? 65 : 250,
       easing: "cubic-bezier(.32,.72,0,1)" }).finished.catch(() => {});
     change();
     render();
     await scene.animate([
-      { transform: `scale(${depth ? (returning ? 1.34 : .76) : 1})`, opacity: 0 },
+      { transform: `scale(${depth ? (returning ? 1.34 : .76) : 1})`, opacity: enteringLive ? 1 : 0 },
       { transform: "scale(1)", opacity: 1 },
-    ], { duration: cameraTravel ? travelDuration / 2 : reduced ? 70 : modal ? 125 : fade ? 105 : 400,
+    ], { duration: cameraTravel ? travelDuration * (1 - departureShare) : reduced ? 70 : modal ? 125 : fade ? 105 : 400,
       easing: "cubic-bezier(.18,.72,.26,1)" }).finished.catch(() => {});
   } finally {
     if (cameraTravel) graphics?.endTravel();

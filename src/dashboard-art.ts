@@ -1,7 +1,7 @@
 import {
   AdditiveBlending, BackSide, BoxGeometry, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DoubleSide,
-  Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, type Material, Mesh, MeshBasicMaterial,
-  MeshStandardMaterial, PlaneGeometry, ShaderMaterial, SphereGeometry, TorusGeometry, Vector3,
+  ExtrudeGeometry, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, type Material, Mesh, MeshBasicMaterial,
+  MeshStandardMaterial, PlaneGeometry, ShaderMaterial, Shape, SphereGeometry, TorusGeometry, Vector3,
 } from "three";
 
 const orbVertex = `
@@ -319,6 +319,63 @@ export function makeSettingsInstruments() {
   };
 }
 
+export function makeLiveShell() {
+  const shell = new Group();
+  shell.position.set(0, .18, -27.85);
+
+  const outline = new Shape();
+  outline.moveTo(-4.62, 1.35);
+  outline.bezierCurveTo(-4.68, 2.39, -4.02, 2.85, -3.2, 2.84);
+  outline.bezierCurveTo(-2.16, 2.83, -1.59, 2.19, -.24, 2.12);
+  outline.bezierCurveTo(1.47, 2.03, 2.83, 2.72, 3.85, 2.42);
+  outline.bezierCurveTo(5.26, 2.04, 4.41, .57, 4.4, -.58);
+  outline.bezierCurveTo(4.39, -1.87, 5.1, -2.87, 3.87, -2.86);
+  outline.bezierCurveTo(2.77, -2.85, 1.96, -2.35, .32, -2.41);
+  outline.bezierCurveTo(-1.22, -2.47, -2.63, -2.82, -3.64, -2.63);
+  outline.bezierCurveTo(-4.93, -2.38, -4.12, -1.46, -4.29, -.35);
+  outline.bezierCurveTo(-4.39, .33, -4.6, .89, -4.62, 1.35);
+
+  const rim = new MeshStandardMaterial({
+    color: 0x687460, roughness: .32, metalness: .35, emissive: 0x293226, emissiveIntensity: .58,
+  });
+  const liner = new MeshStandardMaterial({
+    color: 0x173405, roughness: .34, emissive: 0x183908, emissiveIntensity: .55,
+  });
+  const face = new MeshBasicMaterial({ color: 0x0c2007 });
+  part(shell, new ExtrudeGeometry(outline, {
+    curveSegments: 24, depth: .28, bevelSize: .13, bevelThickness: .15, bevelSegments: 5,
+  }), rim);
+  part(shell, new ExtrudeGeometry(outline, {
+    curveSegments: 24, depth: .11, bevelSize: .15, bevelThickness: .14, bevelSegments: 5,
+  }), liner, 0, 0, .25).scale.set(.94, .89, 1);
+  part(shell, new ExtrudeGeometry(outline, {
+    curveSegments: 24, depth: .08, bevelSize: .11, bevelThickness: .07, bevelSegments: 4,
+  }), face, 0, .05, .42).scale.set(.88, .80, 1);
+
+  const header = new Shape();
+  header.moveTo(-3.95, 1.1);
+  header.bezierCurveTo(-3.92, 1.89, -3.44, 2.17, -2.88, 2.11);
+  header.bezierCurveTo(-1.99, 2.03, -1.36, 1.56, -.2, 1.51);
+  header.bezierCurveTo(1.23, 1.45, 2.82, 2.02, 3.59, 1.79);
+  header.bezierCurveTo(3.94, 1.69, 4.04, 1.29, 3.95, 1);
+  header.bezierCurveTo(2.28, .94, -2.38, .91, -3.95, 1.1);
+  part(shell, new ExtrudeGeometry(header, {
+    curveSegments: 24, depth: .025, bevelSize: .085, bevelThickness: .05, bevelSegments: 4,
+  }), new MeshStandardMaterial({ color: 0x061007, roughness: .46, metalness: .24 }), 0, 0, .55);
+
+  const footer = new Shape();
+  footer.moveTo(-3.75, -1.72);
+  footer.bezierCurveTo(-2.86, -2.19, -1.04, -1.92, .29, -1.8);
+  footer.bezierCurveTo(2.12, -1.63, 3.91, -1.65, 4.09, -2.1);
+  footer.bezierCurveTo(4.35, -2.79, 2.4, -2.26, 1.25, -2.16);
+  footer.bezierCurveTo(-.38, -1.99, -2.14, -2.48, -3.27, -2.29);
+  footer.bezierCurveTo(-3.68, -2.22, -3.85, -1.95, -3.75, -1.72);
+  part(shell, new ExtrudeGeometry(footer, {
+    depth: .06, bevelSize: .08, bevelThickness: .07, bevelSegments: 4,
+  }), liner, 0, 0, .54);
+  return shell;
+}
+
 export function makeCellWall() {
   const wall = new Group();
   const rings = 35;
@@ -375,7 +432,7 @@ export function makeCellWall() {
       polygonOffsetFactor: 1, polygonOffsetUnits: 1 })));
   wall.add(new LineSegments(geometry(veins, veinColors),
     new LineBasicMaterial({ vertexColors: true, blending: AdditiveBlending, transparent: true,
-      opacity: .65, depthWrite: false })));
+      opacity: .43, depthWrite: false })));
   wall.add(new Mesh(new SphereGeometry(48, 16, 12),
     new MeshBasicMaterial({ color: 0x080f03, side: BackSide })));
   return wall;
