@@ -1,5 +1,6 @@
 import { AmbientLight, Color, DirectionalLight, FogExp2, PerspectiveCamera, Scene, WebGLRenderer } from "three";
-import { type Instrument, makeCellWall, makeOrbs, makeSettingsInstruments } from "./dashboard-art.ts";
+import { type Instrument, makeCellWall, makeLiveShell, makeOrbs, makeSettingsInstruments } from "./dashboard-art.ts";
+import type { DashboardRoute } from "./main.ts";
 
 const homeView = { x: 0, y: .18, z: 9, lookX: 0 };
 const deviceView = { x: 0, y: .18, z: -8.9, lookX: 0 };
@@ -7,33 +8,25 @@ const savesView = { x: 2.45, y: .37, z: -8.9, lookX: 2.45 };
 const collectionView = { x: -.12, y: .18, z: -.25, lookX: 0 };
 const playerView = { x: .34, y: .18, z: -.64, lookX: .39 };
 const settingsView = { x: -.12, y: .18, z: -14, lookX: 0 };
+const liveView = { x: 0, y: .18, z: -18, lookX: 0 };
 type CameraView = typeof homeView;
-const isMusicView = (view: CameraView) => view === collectionView || view === playerView;
-// Each Home branch arcs around the orb differently so Memory and Settings feel like separate places.
-const memoryBend = { x: .74, y: .24, lookX: -.51 };
-const settingsBend = { x: .45, y: .95, lookX: -.35 };
+const routeViews: Record<DashboardRoute, CameraView> = {
+  home: homeView,
+  device: deviceView,
+  saves: savesView, actions: savesView, confirm: savesView,
+  collection: collectionView,
+  player: playerView, "track-actions": playerView, "track-confirm": playerView,
+  live: liveView,
+  settings: settingsView, clock: settingsView, language: settingsView,
+  audio: settingsView, video: settingsView, system: settingsView,
+};
+const homeBends = new Map([
+  [deviceView, { x: .74, y: .24, lookX: -.51 }],
+  [settingsView, { x: .45, y: .95, lookX: -.35 }],
+  [liveView, { x: 1.3, y: -.85, lookX: .2 }],
+]);
 
-function viewFor(route: string) {
-  switch (route) {
-    case "home": return homeView;
-    case "device": return deviceView;
-    case "saves":
-    case "actions":
-    case "confirm": return savesView;
-    case "collection": return collectionView;
-    case "player":
-    case "track-actions":
-    case "track-confirm": return playerView;
-    case "settings":
-    case "clock":
-    case "language":
-    case "audio":
-    case "video":
-    case "system": return settingsView;
-  }
-}
-
-function instrumentFor(route: string): Instrument {
+function instrumentFor(route: DashboardRoute): Instrument {
   switch (route) {
     case "language": return "globe";
     case "audio": return "speaker";
@@ -55,11 +48,13 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
   const camera = new PerspectiveCamera(38, 16 / 9, .1, 59);
   const orbs = makeOrbs();
   const settings = makeSettingsInstruments();
+  const liveShell = makeLiveShell();
   const key = new DirectionalLight(0xeeffab, 2.3);
   key.position.set(-3, 5, 7);
-  scene.add(makeCellWall(), orbs.home, orbs.memory, orbs.music, settings.group, key, new AmbientLight(0xb3db60, 1.45));
+  scene.add(makeCellWall(), orbs.home, orbs.memory, orbs.music, settings.group, liveShell,
+    key, new AmbientLight(0xb3db60, 1.45));
 
-  let route = "";
+  let route: DashboardRoute | undefined;
   let travel: { start: number; duration: number; from: CameraView; to: CameraView } | undefined;
   let request = 0;
   let lastFrame: number | undefined;
@@ -80,7 +75,7 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
     stage.toggleAttribute("data-3d", visible);
   }
 
-  const canDraw = () => !failed && !lost && !hidden && viewFor(route) !== undefined;
+  const canDraw = () => !failed && !lost && !hidden && route !== undefined;
 
   function queueFrame() {
     if (!request && canDraw()) request = requestAnimationFrame(draw);
@@ -95,7 +90,7 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
       request = 0;
       lastFrame = undefined;
     }
-    if (reduced) travel = undefined;
+    if (reduced || hidden || lost) travel = undefined;
     queueFrame();
   }
 
@@ -123,8 +118,8 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
 
   function draw(now: number) {
     request = 0;
-    const view = viewFor(route);
-    if (!view || !canDraw() || (needsResize && !resize())) return;
+    if (!route || !canDraw() || (needsResize && !resize())) return;
+    const view = routeViews[route];
 
     const moving = !reduced && !starting && !frozen;
     const delta = lastFrame === undefined ? 0 : Math.min(now - lastFrame, 50) / 1000;
@@ -141,12 +136,16 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
       energy += (level - energy) * (1 - Math.exp(-delta / (level > energy ? .065 : .24)));
       if (level === 0 && energy < .001) energy = 0;
     }
-    const showsMusic = isMusicView(view) || Boolean(travel && (isMusicView(travel.from) || isMusicView(travel.to)));
-    const showsSettings = view === settingsView || travel?.from === settingsView || travel?.to === settingsView;
+    const includesView = (candidate: CameraView) => candidate === view || candidate === travel?.from || candidate === travel?.to;
+    const showsMusic = includesView(collectionView) || includesView(playerView);
+    const showsSettings = includesView(settingsView);
+    const showsLive = includesView(liveView);
+    const showsMemory = !showsMusic && !showsSettings && !showsLive;
     orbs.showMusic(showsMusic, energy, subdued);
-    orbs.home.visible = (!showsMusic && !showsSettings) || view === homeView || travel?.from === homeView || travel?.to === homeView;
-    orbs.memory.visible = !showsMusic && !showsSettings;
+    orbs.home.visible = showsMemory || includesView(homeView);
+    orbs.memory.visible = showsMemory;
     settings.group.visible = showsSettings;
+    liveShell.visible = showsLive;
     if (showsSettings) {
       settings.animate(reduced ? 0 : idleTime, reduced);
       settings.select(instrumentFor(route), moving ? delta / .2 : 1);
@@ -157,8 +156,7 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
       const elapsed = Math.max(0, Math.min(1, (now - travel.start) / travel.duration));
       const eased = elapsed * elapsed * (3 - 2 * elapsed);
       const { from, to } = travel;
-      const between = (a: CameraView, b: CameraView) => (from === a && to === b) || (from === b && to === a);
-      const bend = between(homeView, deviceView) ? memoryBend : between(homeView, settingsView) ? settingsBend : undefined;
+      const bend = from === homeView ? homeBends.get(to) : to === homeView ? homeBends.get(from) : undefined;
       const arc = bend ? Math.sin(Math.PI * eased) : 0;
       x = from.x + (to.x - from.x) * eased + (bend?.x ?? 0) * arc;
       y = from.y + (to.y - from.y) * eased + (bend?.y ?? 0) * arc;
@@ -174,7 +172,7 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
       console.error("Could not render the dashboard scene.", error);
     }
     showCanvas(!failed && !lost);
-    if (moving && (!showsMusic || travel || target !== undefined || energy > 0)) {
+    if (moving && (travel || (!showsMusic && !showsLive) || target !== undefined || energy > 0)) {
       queueFrame();
     } else {
       lastFrame = undefined;
@@ -206,20 +204,20 @@ export function createDashboardGraphics(stage: HTMLElement, trackEnergy: () => n
 
   return {
     redraw: queueFrame,
-    show(next: string) {
+    show(next: DashboardRoute) {
       if (route === next) return;
       route = next;
-      if (!viewFor(route)) showCanvas(false);
       sync();
     },
     finishStartup() {
       starting = false;
       queueFrame();
     },
-    beginTravel(next: string, duration: number) {
-      const from = viewFor(route);
-      const to = viewFor(next);
-      if (!showing || !canDraw() || reduced || !from || !to || from === to) return false;
+    beginTravel(next: DashboardRoute, duration: number) {
+      if (!route || !showing || !canDraw() || reduced) return false;
+      const from = routeViews[route];
+      const to = routeViews[next];
+      if (from === to) return false;
       travel = { start: performance.now(), duration, from, to };
       queueFrame();
       return true;

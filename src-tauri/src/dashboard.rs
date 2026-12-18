@@ -71,7 +71,11 @@ impl Store {
 
     pub fn read(&self) -> io::Result<Data> {
         match fs::read(self.0.join("dashboard.json")) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(io::Error::other),
+            Ok(bytes) => {
+                let mut data: Data = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+                data.preferences.volume = data.preferences.volume.min(100);
+                Ok(data)
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Data::default()),
             Err(error) => Err(error),
         }
@@ -233,5 +237,24 @@ mod tests {
         let prefs: Preferences = serde_json::from_value(saved.clone()).unwrap();
         saved["language"] = "pt-BR".into();
         assert_eq!(serde_json::to_value(prefs).unwrap(), saved);
+    }
+
+    #[test]
+    fn out_of_range_saved_volume_does_not_break_startup() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("dashboard.json");
+        let mut data = Data::default();
+        data.preferences.volume = 150;
+        data.preferences.muted = true;
+        let saved = serde_json::to_vec(&data).unwrap();
+        fs::write(&path, &saved).unwrap();
+
+        let preferences = Store::new(directory.path().into())
+            .read()
+            .unwrap()
+            .preferences;
+        assert_eq!(preferences.volume, 100);
+        assert!(preferences.muted);
+        assert_eq!(fs::read(path).unwrap(), saved);
     }
 }
